@@ -73,6 +73,8 @@ class DepartureCommand(Command):
         return CONTINUES.format(turn=f": its test turn {turn.id} is {turn.state.value}" if turn is not None else "")
 
     def sent_back(self, worker: int, refusal: str) -> None:
+        if not self.tasks.holder_task_ids(Ref(Worker.table(), worker)):
+            return
         try:
             self.actions.redo(worker, f"{SENT_BACK}\n{refusal}", Actor.system())
         except Rejection as unsent:
