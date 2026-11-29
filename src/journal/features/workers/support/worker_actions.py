@@ -6,6 +6,7 @@ from journal.events.rows.worker_reused import WorkerReused
 from journal.events.rows.worker_next_job_sent import WorkerNextJobSent
 from journal.events.moments.worker_work_merged import WorkerWorkMerged
 from journal.events.rows.worker_revived import WorkerRevived
+from journal.features.workers.support.clock_outs_running import ClockOutsRunning
 from journal.features.workers.support.failed_runs import FailedRuns
 from journal.events.moments.worker_merge_clash import WorkerMergeClash
 from journal.features.workers.support.merge_clash import MergeClash
@@ -57,8 +58,8 @@ REDO_MOVE = REJECTION_MOVE
 class WorkerActions:
     """What is done to a worker after its dispatch, by its command and from the viewer alike, each under the worker's lock: its next job sent, a new task handed to it before its session is started or told, or a point sent back, into the session it still runs in when its process lives on, so it never runs in two sessions and keeps its token, else in a new run of its last session; a word informed while it runs, a stop, a retire. A check names the task the worker is on, or one of its queue it finished, which waits for the same merge; every point found short is saved at once, the last one's save sending the worker back with the others' reasons too, since that send-back ends its clock-out; one unchecked point of any task the merge would close refuses the whole merge, naming the task."""
 
-    def __init__(self, workers: Workers, runner: WorkerRunner, providers: Providers, inbox: SessionInbox, branch: WorkerBranch, tasks: Tasks, proofs: Proofs, events: CommandEvents, failures: FailedRuns, settings: SettingRows, merger: Merger, time_source: TimeSource, statuses: MergeStatuses, assigner: WorkerTaskAssigner) -> None:
-        self.assigner = assigner
+    def __init__(self, workers: Workers, runner: WorkerRunner, providers: Providers, inbox: SessionInbox, branch: WorkerBranch, tasks: Tasks, proofs: Proofs, events: CommandEvents, failures: FailedRuns, settings: SettingRows, merger: Merger, time_source: TimeSource, statuses: MergeStatuses, assigner: WorkerTaskAssigner, clock_outs: ClockOutsRunning) -> None:
+        self.assigner, self.clock_outs = assigner, clock_outs
         self.workers, self.runner, self.providers, self.inbox, self.branch, self.tasks, self.proofs, self.events = workers, runner, providers, inbox, branch, tasks, proofs, events
         self.failures, self.settings, self.merger, self.time_source, self.statuses = failures, settings, merger, time_source, statuses
 
@@ -309,6 +310,8 @@ class WorkerActions:
             worker = self.workers.find(n)
             if worker.is_running():
                 raise Rejection(f"worker {worker.id}, {worker.name}, is still out: stop it first with journal worker stop {worker.id}")
+            if self.clock_outs.is_running(worker.id):
+                raise Rejection(f"worker {worker.id}, {worker.name}, is clocking out in the journal: release it once its clock-out has ended")
             self.tasks.release_all(Ref.build(worker), actor)
             return self.workers.save(worker.released(self.time_source.moment().timestamp()), actor)
 
