@@ -13,6 +13,8 @@ from journal.repositories.questions import Questions
 from journal.repositories.plans import Plans
 from journal.repositories.tasks import Tasks, WAIT_LINK
 
+CLOSED_TARGET = "{target} is already done, so a wait on it would never end and nothing would open this again: wait on something still open, or leave it open"
+
 
 class Waits:
     """What a blocked task or plan waits on, as the command line names it: a question, task or plan by --on, a command by --until; each a row the wait links to, and opens it once resolved; once it is open, its waits are released and the checks its block made deleted."""
@@ -32,6 +34,10 @@ class Waits:
         if not reason and not enabled and not deadline:
             raise Rejection("say what it waits on: --on question:N, --on task:N or --on plan:N, --until \"<command>\", or a reason in words")
 
+    def refuse_closed(self, enabled: list[str]) -> None:
+        for text in enabled:
+            self.wait_targets(text)
+
     def created(self, enabled: list[str], deadline: str, all_items: int, topic: str, actor: Actor) -> list[Ref]:
         refs = [self.wait_targets(text) for text in enabled]
         if deadline:
@@ -49,6 +55,8 @@ class Waits:
             raise Rejection(f"--on takes question:N, task:N or plan:N, not {text}")
         ref = Ref(f"{type_name}s", int(number))
         targets[type_name].find(ref.id)
+        if self.tasks.is_wait_resolved(ref):
+            raise Rejection(CLOSED_TARGET.format(target=text))
         return ref
 
     def released(self, row: Model, actor: Actor) -> None:

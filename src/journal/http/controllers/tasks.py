@@ -75,6 +75,7 @@ class TaskController(Controller[Task]):
     def block(self, request: Request) -> Response:
         reason, enabled, deadline = request.body.get("why", ""), request.body.get("on", []), request.body.get("until", "")
         self.waits.refuse_unnamed(reason, enabled, deadline)
+        self.waits.refuse_closed(enabled)
         task = self.repository.save(self.repository.find(request.number("id")).blocked(reason, self.time()), request.actor)
         self.waits.linked(task, enabled, deadline, request.body.get("every", 2), request.actor)
         return Response.json(self.shown(task))

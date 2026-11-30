@@ -1,6 +1,7 @@
 from journal.features.plans.states.following_plan import FollowingPlan
 from journal.features.tasks.states.ready import Ready
 from journal.features.tasks.states.working import Working
+from journal.features.tasks.support.waits import CLOSED_TARGET
 from journal.features.tasks.tasks_nudges import TasksNudges
 from journal.features.tasks.tasks_options import TasksOptions
 from journal.models.task_state import TaskState
@@ -20,6 +21,17 @@ def test_a_task_blocked_on_another_is_taken_up_when_that_one_closes(story):
     result = story.agent_runs(story.agents.subject, f"task complete {story.tasks.started} --how done")
     story.expect_task(header, state=TaskState.STARTED)
     result.expect_agent_told(story.agents.subject, TasksNudges.TASK_REOPENED, n=header)
+    story.expect_stack(story.agents.subject, Ready, Working)
+
+
+@story(StartedTask, mode=BUILDER_MODE, subject=AgentRole.MAIN)
+def test_a_block_on_a_task_already_done_is_refused_and_the_task_stays_in_hand(story):
+    """On the hosted journal task 5374 was blocked on task 5755 an hour after 5755 completed, and never opened again (30 Nov)."""
+    done = story.agent_creates_task(story.agents.subject, "the footer")
+    story.agent_runs(story.agents.subject, f"task complete {done} --how done")
+    result = story.agent_runs(story.agents.subject, f"task block {story.tasks.started} --on task:{done}")
+    result.expect_command_text(CLOSED_TARGET.format(target=f"task:{done}"))
+    story.expect_task(story.tasks.started, state=TaskState.STARTED)
     story.expect_stack(story.agents.subject, Ready, Working)
 
 

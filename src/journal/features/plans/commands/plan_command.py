@@ -250,6 +250,7 @@ class PlanCommand(Command):
 
     def block(self, args: Namespace, caller: Caller) -> int:
         self.waits.refuse_unnamed(args.why, args.on, args.until)
+        self.waits.refuse_closed(args.on)
         plan = self.plans.save(self.plans.find(args.n).blocked(args.why, self.time_source.moment().timestamp()), caller.actor)
         self.waits.linked(plan, args.on, args.until, args.every, caller.actor)
         print(f"plan {plan.id} blocked, waiting on: {self.tasks.reason(plan)}")
