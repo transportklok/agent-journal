@@ -13,6 +13,9 @@ from journal.models.model import Model
 from journal.support.rejection import Rejection
 
 RUN_LIMIT_SECONDS = 600
+# a check runs at most one tenth of the time: one that takes longer than a tenth of its interval waits ten times its last run
+# (1 Dec: a wait check on a three-minute release scan ran every two minutes, back to back, while no worker ran)
+DUTY_SHARE = 10
 
 
 @dataclass(frozen=True)
@@ -84,7 +87,10 @@ class Check(Model):
     def needs_run(self, time: datetime) -> bool:
         if self.is_retired or self.interval <= 0 or (self.wait_target and self.is_resolved()):
             return False
-        return self.last_run_at is None or Timeout.minutes(self.interval).started(self.last_run_at.timestamp()).is_elapsed(time.timestamp())
+        return self.last_run_at is None or Timeout.minutes(self.spacing_minutes()).started(self.last_run_at.timestamp()).is_elapsed(time.timestamp())
+
+    def spacing_minutes(self) -> float:
+        return max(self.interval, self.last_duration * DUTY_SHARE / 60)
 
     def is_resolved(self) -> bool:
         return self.last_passed is True or self.is_retired
