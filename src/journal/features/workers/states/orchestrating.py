@@ -53,13 +53,18 @@ class Orchestrating(PlansReady):
 
 
 def blocked_check(tasks: TasksData) -> tuple[Nudge, ...]:
-    queue = tuple(n for n in tasks.blocked if n not in tasks.person_waits)
+    queue = loose_blocks(tasks)
     return (WorkersNudges.BLOCKED_CHECK.create(count=len(queue), tasks=numbers(queue)),) if queue else ()
 
 
 def blocked_review(tasks: TasksData) -> tuple[Nudge, ...]:
-    reviewable = tuple(n for n in tasks.blocked if n not in tasks.person_waits)
+    reviewable = loose_blocks(tasks)
     return (TasksNudges.BLOCKED_REVIEW.create(tasks=numbers(reviewable)),) if reviewable else ()
+
+
+def loose_blocks(tasks: TasksData) -> tuple[int, ...]:
+    """The blocked tasks the orchestrator is asked about: those with no wait that ends them and no person to wait on; a task that waits on a task, plan or check opens by itself and is never asked about (on the hosted journal some 370 such tasks refused 115 of 308 stops in twelve hours, 1 Dec)."""
+    return tuple(n for n in tasks.blocked_without_wait if n not in tasks.person_waits)
 
 
 def numbers(ids: tuple[int, ...]) -> str:
