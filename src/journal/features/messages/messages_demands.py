@@ -18,6 +18,14 @@ def unread(data: FeatureData) -> MessageRequirement | None:
     return MessageRequirement(messages.unread) if messages.unread else None
 
 
+ANSWERING_NOUNS = frozenset({"message", "ask", "stuck", "task", "plan", "search"})
+
+
+def answering_command(event: ToolStarting) -> bool:
+    """A journal command that answers the user, files or reads the work the message asks for, or says why it cannot: the rest, the workers and outputs an orchestrator drives, wait once the answer is due."""
+    return all(part.journal_noun in ANSWERING_NOUNS for part in event.call.parts if part.is_journal)
+
+
 def answer_exemption(event: ToolStarting, requirement: MessageRequirement) -> bool:
     return any(path.startswith(folder) for path in event.call.read_paths for folder in requirement.folders)
 
@@ -34,6 +42,8 @@ class MessagesDemands:
         span=lambda settings: Timeout.tool_uses(settings.integer(MessagesOptions.TOOL_BLOCK_LIMIT)),
         block_scope=lambda event: True,
         silence=lambda settings: Timeout.tool_uses(settings.integer(MessagesOptions.ANSWER_REQUEST_LIMIT)),
+        deadline=lambda settings: settings.integer(MessagesOptions.ANSWER_DEADLINE),
+        journal_exemption=answering_command,
     )
     READ = Demand(
         key="messages.read",
