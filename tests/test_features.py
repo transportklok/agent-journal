@@ -7005,6 +7005,49 @@ def test_a_rebase_replays_only_the_workers_own_commits_not_foreign_ones_its_bran
     assert [line for line in replayed if line] == ["the totals.php"], "only the worker's own commit lies beyond the project's branch"
 
 
+def test_a_worktree_cut_from_an_old_local_main_rebases_with_only_its_own_commits_after_main_is_reset(app: App, monkeypatch):
+    root = workspace_made(app, ("platform",))
+    level = git_run(root / "platform", "rev-parse", "HEAD").stdout.strip()
+    committed(root / "platform", "old.php", "<?php\n// a local-only commit of the old main\n")
+    worker, folder, _ = worktree_worker(app, monkeypatch, "platform totals")
+    committed(folder / "platform", "totals.php", "<?php\n// totals\n")
+    git_run(root / "platform", "reset", "-q", "--hard", level)
+    committed(root / "platform", "levelled.php", "<?php\n// the remote's main\n")
+    branch = app.container.get(WorkerBranch)
+    said = branch.rebased(branch.repositories(worker)[-1], worker)
+    assert said == "", said
+    replayed = git_run(folder / "platform", "log", "--format=%s", "main..HEAD").stdout.splitlines()
+    assert replayed == ["the totals.php"], "only the worker's own commit is replayed, never the old main's"
+    assert not (folder / "platform/old.php").exists() and (folder / "platform/levelled.php").is_file()
+
+
+def test_a_worktree_with_no_commits_of_its_own_moves_onto_a_reset_main_replaying_nothing(app: App, monkeypatch):
+    root = workspace_made(app, ("platform",))
+    level = git_run(root / "platform", "rev-parse", "HEAD").stdout.strip()
+    committed(root / "platform", "old.php", "<?php\n// a local-only commit of the old main\n")
+    worker, folder, _ = worktree_worker(app, monkeypatch, "platform totals")
+    git_run(root / "platform", "reset", "-q", "--hard", level)
+    committed(root / "platform", "levelled.php", "<?php\n// the remote's main\n")
+    branch = app.container.get(WorkerBranch)
+    assert branch.rebased(branch.repositories(worker)[-1], worker) == ""
+    assert git_run(folder / "platform", "rev-parse", "HEAD").stdout == git_run(root / "platform", "rev-parse", "main").stdout
+
+
+def test_a_merge_refuses_a_commit_carrying_the_patch_of_a_refused_commit(app: App, monkeypatch):
+    root = workspace_made(app, ("platform",))
+    level = git_run(root / "platform", "rev-parse", "HEAD").stdout.strip()
+    old = committed(root / "platform", "old.php", "<?php\n// a local-only commit of the old main\n")
+    git_run(root / "platform", "reset", "-q", "--hard", level)
+    worker, folder, _ = worktree_worker(app, monkeypatch, "platform totals")
+    git_run(folder / "platform", "-c", "user.email=t@example.com", "-c", "user.name=T", "cherry-pick", old)
+    branch = app.container.get(WorkerBranch)
+    repository = branch.repositories(worker)[-1]
+    assert branch.refused_patches(repository, worker) == "", "nothing is refused until the option names the commit"
+    user_set(app, "workers.refused_commits", [f"{old} the old main"])
+    refused = branch.refused_patches(repository, worker)
+    assert "refuses to take in again" in refused and old[:9] in refused, refused
+
+
 def test_a_push_of_the_workers_branch_does_not_make_its_own_commits_foreign(app: App, monkeypatch):
     root = workspace_made(app, ("platform",))
     _, folder, caller = worktree_worker(app, monkeypatch, "platform totals")
