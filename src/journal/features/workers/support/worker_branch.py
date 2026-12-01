@@ -12,7 +12,7 @@ from journal.models.worker import Worker
 from journal.support.listener_queue import ListenerQueue
 from journal.support.inner_repositories import InnerRepositories
 from journal.support.rejection import Rejection
-from journal.support.worktree_refs import TIPS_REF
+from journal.support.worktree_refs import BASES_REF, TIPS_REF
 from journal.support.worktree import Worktree
 from journal.repositories.environments import Environments
 from journal.repositories.setting_rows import SettingRows
@@ -297,7 +297,31 @@ class WorkerBranch:
             return f"{repository.label()} is on no branch, a detached head"
         if not self.git("config", "user.name", cwd=checkout).stdout.strip() or not self.git("config", "user.email", cwd=checkout).stdout.strip():
             return f"git has no user.name and user.email in {repository.label()}, which a merge needs"
+        refused = self.refused_patches(repository, worker)
+        if refused:
+            return refused
         return "" if self.carry.is_on() else self.checkout_blocked(repository, worker)
+
+    def refused_patches(self, repository: WorkerRepository, worker: Worker) -> str:
+        """Name the worker's commits that carry the same patch as a commit the project refuses to take in again."""
+        refused = [line.split()[0] for line in self.settings.texts(WorkersOptions.REFUSED_COMMITS) if line.strip()]
+        known = [sha for sha in refused if self.is_commit(repository, sha)]
+        if not known:
+            return ""
+        banned = self.patch_ids(repository.checkout, "--no-walk", *known)
+        held = self.patch_ids(repository.checkout, f"{self.into(repository)}..{self.tip(repository, worker)}")
+        hits = [commit[:9] for patch, commit in held.items() if patch in banned]
+        if not hits:
+            return ""
+        return f"{repository.label()} holds {', '.join(hits)}, the same change as a commit the project refuses to take in again ({', '.join(banned[patch][:9] for patch in held if patch in banned)}); rebase the worker so only its own commits remain"
+
+    def patch_ids(self, checkout: Path, *revisions: str) -> dict[str, str]:
+        """The stable patch id of each commit the revisions name, mapped to that commit."""
+        patches = self.git("log", "-p", "--no-merges", "--format=commit %H", *revisions, cwd=checkout)
+        if patches.returncode != 0:
+            return {}
+        ids = subprocess.run(["git", "patch-id", "--stable"], cwd=checkout, input=patches.stdout, capture_output=True, text=True, timeout=GIT_TIMEOUT_SECONDS)
+        return {line.split()[0]: line.split()[1] for line in ids.stdout.splitlines() if len(line.split()) == 2}
 
     def checkout_blocked(self, repository: WorkerRepository, worker: Worker) -> str:
         checkout = repository.checkout
@@ -339,16 +363,37 @@ class WorkerBranch:
         self.carry.refreshed(repository.checkout)
         head = self.git("rev-parse", self.into(repository), cwd=repository.checkout).stdout.strip()
         if self.git("merge-base", "--is-ancestor", head, self.tip(repository, worker), cwd=repository.checkout).returncode == 0:
+            self.base_recorded(repository, head)
             return ""
         if not repository.is_present:
             return f"{repository.label()}, whose worktree is gone, so its commits cannot be rebased"
-        return self.rebase_conflicts(repository, self.git("rebase", "--autostash", *self.own_commits_onto(repository, head), cwd=repository.worktree))
+        clashing = self.rebase_conflicts(repository, self.git("rebase", "--autostash", *self.own_commits_onto(repository, head), cwd=repository.worktree))
+        if not clashing:
+            self.base_recorded(repository, head)
+        return clashing
+
+    def base_recorded(self, repository: WorkerRepository, head: str) -> None:
+        """Record head as the base the worker's branch now stands on."""
+        if not repository.is_present:
+            return
+        branch = self.git("symbolic-ref", "-q", "--short", "HEAD", cwd=repository.worktree).stdout.strip()
+        if branch:
+            self.git("update-ref", f"{BASES_REF}/{branch}", head, cwd=repository.worktree)
 
     def own_commits_onto(self, repository: WorkerRepository, head: str) -> tuple[str, ...]:
-        """The rebase arguments that replay only the worker's own commits onto head: those on no other branch or remote, the worker's own branch and its pushed copies aside, so commits other tasks landed that the worker's branch holds under other hashes are not replayed."""
+        """The rebase arguments that replay only the worker's own commits onto head: those past its recorded base and on no other branch or remote, its own branch and pushed copies aside; with none, the branch just moves onto head."""
         branch = self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=repository.worktree).stdout.strip()
-        own = self.git("rev-list", "HEAD", "--not", head, f"--exclude={branch}", "--branches", f"--exclude=*/{branch}", "--remotes", cwd=repository.worktree).stdout.split()
-        return ("--onto", head, f"{own[-1]}^") if own else (head,)
+        base = self.recorded_base(repository, branch)
+        own = self.git("rev-list", "HEAD", "--not", head, *base, f"--exclude={branch}", "--branches", f"--exclude=*/{branch}", "--remotes", cwd=repository.worktree).stdout.split()
+        return ("--onto", head, f"{own[-1]}^") if own else ("--onto", head, "HEAD")
+
+    def recorded_base(self, repository: WorkerRepository, branch: str) -> tuple[str, ...]:
+        """Where the worker's branch last stood on the project's branch: the head its last rebase went onto, else the commit it was cut from, which stays its base when that branch is later reset under it."""
+        recorded = self.git("rev-parse", "--verify", "-q", f"{BASES_REF}/{branch}^{{commit}}", cwd=repository.worktree)
+        if recorded.returncode == 0:
+            return (recorded.stdout.strip(),)
+        reflog = self.git("reflog", "show", "--format=%H %gs", f"refs/heads/{branch}", cwd=repository.worktree).stdout.splitlines()
+        return tuple(line.split(" ", 1)[0] for line in reflog[-1:] if line.split(" ", 1)[-1].startswith("branch: Created from"))
 
     def unresolved_conflicts(self, repository: WorkerRepository) -> str:
         return ", ".join(repository.path(path) for path in self.conflicts(repository.worktree).split(", ") if path and self.has_conflict_markers(repository.worktree / path))
@@ -507,6 +552,7 @@ class WorkerBranch:
         for checkout in checkouts:
             self.worktree_list_pruned(checkout)
             self.git("branch", "-D", branch, cwd=checkout)
+            self.git("update-ref", "-d", f"{BASES_REF}/{branch}", cwd=checkout)
 
     def worktree_list_pruned(self, checkout: Path) -> None:
         listed = [Path(line.removeprefix("worktree ")) for line in self.git("worktree", "list", "--porcelain", cwd=checkout).stdout.splitlines() if line.startswith("worktree ")]
