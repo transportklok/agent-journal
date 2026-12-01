@@ -10,6 +10,7 @@ from journal.features.shell.support.readers import Readers
 from journal.features.shell.support.shell_request import ShellRequest
 from journal.features.shell.support.restart_queue import RestartQueue
 from journal.features.shell.support.shell_runner import EXIT, RESTART_HOLD, ShellRunner
+from journal.features.workers.support.restart_hold import RestartHold
 from journal.features.workers.support.test_run_result import TestRunResult
 from journal.features.workers.support.worker_branch import WorkerBranch
 from journal.features.workers.workers_options import WorkersOptions
@@ -91,6 +92,8 @@ class TestTurns:
             output, text = self.whole_run(turn.command, turn.folder, caller, worker.environment_id)
             if output is not None:
                 self.turns.save(self.turns.find(turn.id).with_(output=output.row_id), Actor.system())
+            if text.startswith(RESTART_HOLD):
+                raise RestartHold()
             self.recorded(turn, TestRunResult.printed(text, self.readers.reading(turn.command)))
         finally:
             limit.cancel()
@@ -130,7 +133,7 @@ class TestTurns:
                 if not self.holds_a_turn(worker):
                     return self.added_turn(worker, ids, command, folder)
             if self.restarts.is_waiting(worker.environment_id):
-                raise Rejection(RESTART_HOLD)
+                raise RestartHold()
             time.sleep(POLL_SECONDS)
 
     def holds_a_turn(self, worker: Worker) -> bool:
@@ -160,7 +163,7 @@ class TestTurns:
                     return False
                 if self.restarts.is_waiting(turn.environment_id):
                     self.turns.save(self.turns.find(turn.id).ended(), Actor.system())
-                    raise Rejection(RESTART_HOLD)
+                    raise RestartHold()
                 open_runs = self.running()
                 free = [row for row in self.turns.waiting() if row.id in self.waiters and row.folder not in {run.folder for run in open_runs}]
                 if free and free[0].id == turn.id and len(open_runs) < self.budget():
