@@ -4,9 +4,11 @@ from journal.features.reviewing.reviewing_nudges import ReviewingNudges
 from journal.features.reviewing.states.reviewing import Reviewing
 from journal.features.workers.workers_nudges import WorkersNudges
 from journal.features.workers.workers_options import ORCHESTRATOR_MODE
+from journal.models.task_state import TaskState
 from journal.models.worker_state import WorkerState
 from journal.support.agent_role import AgentRole
 from tests.stories.builder.story_marks import story
+from tests.stories.fixtures.reviewer.reviewer_on_two_tasks import ReviewerOnTwoTasks
 from tests.stories.fixtures.reviewer.reviewer_at_work import ReviewerAtWork
 
 
@@ -39,4 +41,15 @@ def test_a_report_with_a_short_point_sends_that_point_back_to_the_worker(story):
     result = story.agent_runs(story.agents.subject, "review record '1 passed. 2 short: the names of the rules are missing.'")
     result.expect_command_passed()
     story.expect_worker(story.agents.workers.first(), state=WorkerState.DISPATCHED)
+    story.expect_stack(story.agents.subject, Void, Reviewing, Ended)
+
+
+@story(ReviewerOnTwoTasks, mode=ORCHESTRATOR_MODE, subject=AgentRole.REVIEWER)
+def test_a_report_on_a_worker_with_proofs_on_two_tasks_judges_the_task_it_reviews(story):
+    """On the hosted journal a reviewer's report on worker 4865, which held proofs on two tasks, was refused with "name the task", and the work stayed in review for good (1 Dec)."""
+    story.worker_run_ends_with_its_session(story.agents.workers.first(), "the docs are done")
+    result = story.agent_runs(story.agents.subject, "review record '1 short: name the test.'")
+    result.expect_command_passed()
+    story.expect_worker(story.agents.workers.first(), state=WorkerState.DISPATCHED)
+    story.expect_task(story.tasks.queued, state=TaskState.OPEN)
     story.expect_stack(story.agents.subject, Void, Reviewing, Ended)
