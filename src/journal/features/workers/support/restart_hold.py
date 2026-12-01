@@ -1,5 +1,6 @@
-from journal.features.shell.support.shell_runner import RESTART_HOLD
 from journal.support.rejection import Rejection
+
+RESTART_HOLD = "the journal restarts once the commands running now end, and this one would be cut off by it: run it again once the journal is back, in a minute or two"
 
 
 class RestartHold(Rejection):
