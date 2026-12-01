@@ -20,3 +20,5 @@ class Demand:
     span: Callable[[Settings], Timeout]
     block_scope: Callable[[ToolStarting], bool]
     silence: Callable[[Settings], Timeout] | None = None
+    deadline: Callable[[Settings], float] | None = None
+    journal_exemption: Callable[[ToolStarting], bool] = lambda event: True
