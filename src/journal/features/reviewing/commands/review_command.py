@@ -48,4 +48,4 @@ class ReviewCommand(Command):
 
     def decided(self, reviewer: Reviewer, worker: Worker, task: int, report: ReviewReport, actor: Actor) -> str:
         self.workers.save(worker.reviewed(self.time_source.moment().timestamp(), task, reviewer, report.text), actor)
-        return self.sign_off.applied(worker.id, report, actor)
+        return self.sign_off.applied(worker.id, task, report, actor)
