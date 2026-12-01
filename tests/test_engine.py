@@ -1437,11 +1437,13 @@ def test_the_work_mode_is_the_bottom_state_the_orchestrator_dispatches_the_build
     stop = Orchestrating().respond(Stop(agent=EVENT_AGENT).with_data(of(None)), settings("orchestrator"))
     assert stop.refusal is not None and "next: 3, 4" in stop.refusal.rendered() and "dispatch a worker on each you can" in stop.refusal.rendered(), "the orchestrator's stop is held with the tasks to dispatch, in its assigner's turn"
     from dataclasses import replace as replaced
-    all_blocked = FeatureData({"plans": PlansData((), None), "tasks": replaced(tasks, open_ids=(), open_next="", blocked=(5, 8)), "workers": workers()})
+    all_blocked = FeatureData({"plans": PlansData((), None), "tasks": replaced(tasks, open_ids=(), open_next="", blocked=(5, 8), blocked_without_wait=(5, 8)), "workers": workers()})
     held = Orchestrating().respond(Stop(agent=EVENT_AGENT).with_data(all_blocked), settings("orchestrator"))
     told = held.refusal.rendered()
     assert "tasks 5, 8" in told and "journal task unblock" in told and "journal stuck" in told, "an orchestrator whose every task is blocked may not stop: it checks them, decides what it can, waits on its workers or says it is stuck"
-    some_blocked = FeatureData({"plans": PlansData((), None), "tasks": replaced(tasks, blocked=(5,)), "workers": workers(3, 4)})
+    waiting_only = FeatureData({"plans": PlansData((), None), "tasks": replaced(tasks, blocked=(5, 8), blocked_without_wait=()), "workers": workers(3, 4)})
+    assert "are blocked" not in Orchestrating().respond(Stop(agent=EVENT_AGENT).with_data(waiting_only), settings("orchestrator")).refusal.rendered(), "blocked tasks that wait on a task, plan or check open by themselves and never hold a stop"
+    some_blocked = FeatureData({"plans": PlansData((), None), "tasks": replaced(tasks, blocked=(5,), blocked_without_wait=(5,)), "workers": workers(3, 4)})
     busy = Orchestrating().respond(Stop(agent=EVENT_AGENT).with_data(some_blocked), settings("orchestrator"))
     assert busy.refusal.rendered().startswith("tasks 5 are blocked"), "a stop round asks about the blocked tasks before the open ones"
     again = busy.target.respond(Stop(agent=EVENT_AGENT).with_data(some_blocked), settings("orchestrator"))
@@ -2735,6 +2737,23 @@ def test_a_helper_command_class_serves_its_noun_for_that_role_alone(app: App):
     console.add_helper(AgentRole.WORKER, worker_task)
     assert type(console.table(AgentRole.WORKER)[TaskCommand.noun]) is worker_task, "the worker's own class serves the noun for the worker"
     assert type(console.table(AgentRole.MAIN)[TaskCommand.noun]) is TaskCommand, "and the main agent keeps the first"
+
+
+def test_a_lost_line_is_typed_again_while_a_background_run_keeps_the_idle_agents_row_busy(app: App, monkeypatch):
+    """A run of the agent's own printing in the background touches its row every few seconds; the turn has ended, so the lost line is typed again (1 Dec: the user's messages waited five minutes)."""
+    from types import SimpleNamespace
+    from journal.supervisor_link import SupervisorLink
+    from journal.support.typed_lines import TypedLines
+    from journal.features.delivery.listeners.line_retyping import LineRetyping, WAIT_LIMIT_SECONDS
+    transmitted = []
+    monkeypatch.setattr(SupervisorLink, "_send", lambda self, environment_id, verb, fields: transmitted.append((verb, fields)))
+    link, typed = app.container.get(SupervisorLink), app.container.get(TypedLines)
+    link.type(1, "new message 9")
+    batch_waited(app)
+    lost = typed.overdue(1, float("inf"))[0]
+    retyping = LineRetyping(typed, SimpleNamespace(is_finished=lambda agent: True), link, SimpleNamespace(show=lambda *arguments, **options: None))
+    retyping.handle(SimpleNamespace(silence_seconds=2.0, agent=None, environment_id=1, session="s-1", time=lost.time + WAIT_LIMIT_SECONDS * 2))
+    assert [fields.get("line") for verb, fields in transmitted if verb == "type"] == ["[journal] new message 9", "[journal] new message 9"], transmitted
 
 
 def test_a_wake_line_given_up_on_leaves_the_idle_agent_resting_so_the_next_line_is_typed(app: App, monkeypatch):

@@ -12,14 +12,12 @@ TRY_COUNT = 6
 
 
 class LineRetyping(AgentListener[Ticked]):
-    """A line not seen back while the agent has sat between turns for a while was lost, to a menu, a dialog or a program still loading, or sits in the prompt box unsent: the box is erased with a Ctrl+U for every line typed and not seen back, and the line typed again, each time after twice the wait, up to six times; the chat gets one card when it is given up on."""
+    """A line not seen back while the agent has sat between turns for a while was lost, to a menu, a dialog or a program still loading, or sits in the prompt box unsent: the box is erased with a Ctrl+U for every line typed and not seen back, and the line typed again, each time after twice the wait, up to six times; the chat gets one card when it is given up on. Between turns is read from the agent's turn alone: a run of its own still printing in the background touches its row every few seconds, and on the hosted journal that held the user's messages for five minutes at a time (1 Dec)."""
 
     def __init__(self, keystrokes: TypedLines, turn: Turn, supervisor: SupervisorLink, cards: MomentCards) -> None:
         self.typed, self.turn, self.supervisor, self.cards = keystrokes, turn, supervisor, cards
 
     def handle(self, event: Ticked) -> None:
-        if event.silence_seconds < WAIT_LIMIT_SECONDS:
-            return
         agent = event.agent
         if not self.turn.is_finished(agent):
             return
