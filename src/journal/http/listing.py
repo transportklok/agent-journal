@@ -10,11 +10,13 @@ PAGE_ROWS = 50
 LISTING_ROW_LIMIT = REPOSITORY_PAGE_ROWS - 1
 # the rows a page holds of a list read seldom, so against a cold cache, or of wide rows: ten, and ten open rows besides, stay within an answer's thirty points
 SHORT_PAGE_ROWS = 10
+# the most open rows a work list returns beside its newest page: all of them in practice, so its counts are whole
+OPEN_ROW_LIMIT = 5000
 
 
 @dataclass(frozen=True)
 class Listing:
-    """What the viewer requests of a list, each read in SQL within the page's row limit: the newest `limit` rows and, but on a timeline, the newest `limit` open ones besides, so no list returns more than two pages, only the closed ones when requested, older than `before`, newer than `after`, changed since `since` (newer than `after` and at most `limit` of them, so a change since an old moment never reads the whole table), or only the ids given."""
+    """What the viewer requests of a list, each read in SQL within the page's row limit: the newest `limit` rows and, but on a timeline, every open one besides, so a work list's open rows and counts are always whole, only the closed ones when requested, older than `before`, newer than `after`, changed since `since` (newer than `after` and at most `limit` of them, so a change since an old moment never reads the whole table), or only the ids given."""
 
     limit: int = PAGE_ROWS
     closed: bool = False
@@ -42,8 +44,19 @@ class Listing:
         if self.cutoff_at or self.closed or self.upper_id:
             return page
         shown = [row.row_id for row in page["rows"]]
-        open_ = repository.selected(open_rows.filter_greater("id", self.lower_id).filter_unlisted("id", shown).order_descending("id").limit(self.limit))
+        open_ = self.every_open(repository, open_rows.filter_greater("id", self.lower_id).filter_unlisted("id", shown))
         return RowListPage(rows=sorted([*open_, *page["rows"]], key=lambda row: row.row_id), is_last_page=page["is_last_page"])
+
+    @staticmethod
+    def every_open(repository: Repository, open_rows: Query) -> list:
+        """Every open row, read a repository page at a time from the newest, up to OPEN_ROW_LIMIT."""
+        rows: list = []
+        while len(rows) < OPEN_ROW_LIMIT:
+            page = repository.selected((open_rows.filter_less("id", rows[-1].row_id) if rows else open_rows).order_descending("id").limit(REPOSITORY_PAGE_ROWS))
+            rows.extend(page)
+            if len(page) < REPOSITORY_PAGE_ROWS:
+                return rows
+        return rows
 
     def timeline(self, repository: Repository, rows: Query, closed_rows: Query) -> RowListPage:
         if self.cutoff_at:
