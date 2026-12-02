@@ -1,3 +1,4 @@
+import time
 from urllib.parse import urlsplit
 
 from journal.http.support.json_out import JsonOut
@@ -9,6 +10,7 @@ from journal.http.support.request import Request
 from journal.support.actor import Actor
 from journal.http.support.request_faults import RequestFaults
 from journal.support.fault_log import FaultLog
+from journal.support.hook_timings import HookTimings
 from journal.http.support.request_reading import RequestReading
 from journal.support.response import Response
 from journal.http.router import Router
@@ -31,6 +33,7 @@ class Handler(PooledHandler):
     lifecycle: Lifecycle
     faults: RequestFaults
     fault_log: FaultLog
+    timings: HookTimings
 
     def do_GET(self) -> None:
         if urlsplit(self.path).path in UNHELD_PATHS:
@@ -44,7 +47,14 @@ class Handler(PooledHandler):
         if self._is_cross_site():
             return self._answer(Response(403, {"error": "a write from another site is refused"}))
         request = self._counted_request()
-        self._answer(self._dispatched(request))
+        self._answer(self._timed(request) if request.path.startswith("/hooks/") else self._dispatched(request))
+
+    def _timed(self, request: Request):
+        with self.timings.in_flight():
+            handled_at = time.time()
+            answer = self._dispatched(request)
+        self.timings.written(request.path.rsplit("/", 1)[-1], str(request.body.get("hook_event_name", "")), getattr(answer, "status", 0), request.request_at, request.arrived_at, handled_at)
+        return answer
 
     # a page on another site can make the browser post here with the user's login, so a write the browser marks as
     # coming from elsewhere is refused; the journal's own commands send no Origin and pass

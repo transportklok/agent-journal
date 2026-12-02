@@ -33,6 +33,13 @@ TURN_EVENTS = (events.STOP, events.TOOL_STARTING, events.PROMPT_SUBMITTED)
 class Entries(ScopedRepository[Entry]):
     model = Entry
 
+    def version(self) -> int:
+        return self.connection.cache.table_versions((self.table,))[0]
+
+    def version_after(self, version: int, seconds: float) -> int:
+        """Wait up to the seconds for an entry to be written after the version, and answer the version then."""
+        return self.connection.cache.waited(self.table, version, seconds)
+
     def trim(self, newest: int, stored: int) -> None:
         self._purged(self.query().filter_less_equal("id", newest - stored).filter_unequal("entry_type", NUDGE))
 
