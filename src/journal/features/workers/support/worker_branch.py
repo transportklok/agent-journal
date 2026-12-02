@@ -187,18 +187,34 @@ class WorkerBranch:
         return [repository for repository in self.repositories(worker) if self.commits(repository, worker)]
 
     def remaining(self, worker: Worker) -> list[str]:
-        return self.uncommitted_files(worker) + self.other_repository_folders(worker)
+        return self.uncommitted_files(worker) + self.other_repository_work(worker)
 
     def uncommitted_files(self, worker: Worker) -> list[str]:
         if not self.folder(worker).is_dir():
             return []
         return [repository.path(file) for repository in self.repositories(worker) if repository.is_present for file in self.status_files(repository.worktree)]
 
-    def other_repository_folders(self, worker: Worker) -> list[str]:
+    def other_repository_work(self, worker: Worker) -> list[str]:
+        """The work found nowhere else in the worktree's repository folders outside the worker's repositories."""
         folder = self.folder(worker)
         if not folder.is_dir():
             return []
-        return [f"{name}/" for name in self.inner_folders() if name not in worker.repositories and (folder / name).exists()]
+        return [entry for name in self.inner_folders() if name not in worker.repositories and (folder / name).exists() for entry in self.unsaved(folder / name, name)]
+
+    def unsaved(self, folder: Path, name: str) -> list[str]:
+        """The uncommitted and untracked files of the repository at the folder and its commits on no remote branch; the folder itself when git cannot read it as a repository."""
+        if not (folder / ".git").exists() or self.git("rev-parse", "--verify", "-q", "HEAD", cwd=folder).returncode != 0:
+            return [f"{name}/"]
+        return [f"{name}/{file}" for file in self.status_files(folder)] + [f"{name} commit {commit[:9]}" for commit in self.unpushed(folder)]
+
+    def unpushed(self, folder: Path) -> list[str]:
+        """The commits of the folder's HEAD that no remote branch holds, nor a remote commit made since that carries the same patch."""
+        dates = [int(date) for date in self.git("log", "--no-merges", "--format=%ct", "HEAD", "--not", "--remotes", cwd=folder).stdout.split()]
+        if not dates:
+            return []
+        own = self.patch_ids(folder, "HEAD", "--not", "--remotes")
+        pushed = self.patch_ids(folder, f"--since={min(dates)}", "--remotes", "--not", "HEAD")
+        return [commit for patch, commit in own.items() if patch not in pushed]
 
     def status_files(self, folder: Path) -> list[str]:
         entries = iter(self.git("status", "--porcelain=v1", "-z", cwd=folder).stdout.split("\0"))
@@ -529,7 +545,7 @@ class WorkerBranch:
             return f"its worktree {folder} stays while it works"
         leftover = self.remaining(worker)
         if leftover:
-            return f"its worktree {folder} stays, since {len(leftover)} files in it are not committed: {', '.join(leftover[:10])}"
+            return f"its worktree {folder} stays, since it holds {len(leftover)} uncommitted files or unpushed commits: {', '.join(leftover[:10])}"
         repositories = self.repositories(worker)
         for repository in repositories:
             tip = self.tip(repository, worker)
@@ -574,4 +590,4 @@ class WorkerBranch:
 
     def leftover(self, worker: Worker) -> str:
         files = self.remaining(worker)
-        return f"it left {len(files)} files uncommitted in its worktree {self.folder(worker)}: {', '.join(files[:10])}" if files else ""
+        return f"it left {len(files)} uncommitted files or unpushed commits in its worktree {self.folder(worker)}: {', '.join(files[:10])}" if files else ""

@@ -5291,6 +5291,39 @@ def test_touched_files_across_repositories_carry_their_repository_folder(app: Ap
     assert set(app.container.get(WorkerBranch).touched(worker_row(app))) == {"README.md", "platform/totals.php"}
 
 
+def ended_worker_with_a_nested_mobile_folder(app: App, monkeypatch):
+    """A stopped worker on platform whose worktree also holds a worktree of mobile, a repository outside its own, at a commit on a remote branch; its row and its folder."""
+    root = workspace_made(app, ("platform", "mobile"))
+    _, folder, _ = worktree_worker(app, monkeypatch, "platform totals")
+    git_run(root / "mobile", "update-ref", "refs/remotes/origin/main", "HEAD")
+    git_run(root / "mobile", "worktree", "add", "-q", "--detach", str(folder / "mobile"))
+    return worker_row(app).stopped(2.0, "the job is dropped"), folder
+
+
+def test_a_worktree_whose_nested_repository_folders_are_clean_and_pushed_is_removed(app: App, monkeypatch):
+    worker, folder = ended_worker_with_a_nested_mobile_folder(app, monkeypatch)
+    pushed = committed(folder / "mobile", "totals.php", "<?php // totals\n")
+    git_run(app.config.root / "mobile", "checkout", "-q", "-b", "copy", "main")
+    git_run(app.config.root / "mobile", "-c", "user.email=t@example.com", "-c", "user.name=T", "cherry-pick", pushed)
+    git_run(app.config.root / "mobile", "update-ref", "refs/remotes/origin/copy", "HEAD")
+    outcome = app.container.get(WorkerBranch).dropped(worker)
+    assert "removed" in outcome and not folder.exists(), f"a commit whose patch a remote branch carries is no reason to keep it: {outcome}"
+
+
+def test_a_worktree_with_an_uncommitted_file_in_a_nested_repository_folder_is_kept_and_names_it(app: App, monkeypatch):
+    worker, folder = ended_worker_with_a_nested_mobile_folder(app, monkeypatch)
+    (folder / "mobile" / "draft.php").write_text("<?php\n")
+    outcome = app.container.get(WorkerBranch).dropped(worker)
+    assert "stays" in outcome and "mobile/draft.php" in outcome and folder.is_dir(), outcome
+
+
+def test_a_worktree_with_an_unpushed_commit_in_a_nested_repository_folder_is_kept_and_names_it(app: App, monkeypatch):
+    worker, folder = ended_worker_with_a_nested_mobile_folder(app, monkeypatch)
+    commit = committed(folder / "mobile", "totals.php", "<?php // totals\n")
+    outcome = app.container.get(WorkerBranch).dropped(worker)
+    assert "stays" in outcome and f"mobile commit {commit[:9]}" in outcome and folder.is_dir(), outcome
+
+
 def test_an_uncommitted_file_in_an_inner_worktree_is_committed_by_the_journal_at_clock_out_whatever_the_users_git_config(app: App, monkeypatch):
     workspace_made(app, ("platform",))
     _, folder, caller = worktree_worker(app, monkeypatch, "platform totals")

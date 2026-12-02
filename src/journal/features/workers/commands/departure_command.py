@@ -100,9 +100,9 @@ class DepartureCommand(Command):
         uncommitted = self.branch.uncommitted_files(worker) if worker.worktree else []
         if uncommitted:
             raise Rejection(f"still not committed after the journal's commit: {', '.join(uncommitted)}; check git status, fix it and clock out")
-        strays = self.branch.other_repository_folders(worker) if worker.worktree else []
+        strays = self.branch.other_repository_work(worker) if worker.worktree else []
         if strays:
-            raise Rejection(f"your worktree has folders outside your task's repositories, which would be lost: {', '.join(strays)}; move or remove them")
+            raise Rejection(f"your worktree's folders outside your task's repositories hold work that would be lost: {', '.join(strays)}; move or remove them")
         lying = self.branch.branch_untracked_files(worker) if worker.worktree else []
         if lying:
             raise Rejection(f"your branch adds {', '.join(lying)}, untracked in the project: git rm --cached them, commit, clock out again")
