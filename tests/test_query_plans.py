@@ -10,6 +10,8 @@ from journal.repositories.environments import Environments
 from journal.repositories.messages import Messages
 from journal.repositories.scope import Scope
 from journal.repositories.tasks import Tasks
+from journal.repositories.agents import Agents
+from journal.repositories.workers import Workers
 from journal.support.actor import Actor
 
 
@@ -47,3 +49,28 @@ def test_session_entries_are_found_behind_newer_entries_of_other_sessions(tmp_pa
             entries.save(Entry(environment_id=main, entry_type=events.PROMPT_SUBMITTED, actor=Actor.agent("s2"), data={"prompt": f"turn {n}"}), Actor.system())
         assert [entry.row_id for entry in entries.session_kind_entries(events.PROMPT_SUBMITTED, "s1")] == [older.row_id], "the session's own prompt is found behind sixty newer ones of another session"
         assert [entry.row_id for entry in entries.session_moves((events.PROMPT_SUBMITTED,), "s1")] == [older.row_id], "and so is its move"
+
+
+def test_reads_by_message_kind_and_card_type_use_their_index(tmp_path: Path):
+    app = App(Config(tmp_path, port=0))
+    messages = app.container.get(Messages)
+    kinds = planned_reads(app, lambda: (messages.peer_questions(), messages.new_hydrations()))
+    assert kinds and all(any("messages_by_kind" in step for step in plan) for plan in kinds), f"a read by message kind uses its index: {kinds}"
+    shown = planned_reads(app, lambda: messages.newest_moments(("workers", "worker_steps"), 20))
+    assert shown and all(any("messages_by_shown" in step for step in plan) for plan in shown), f"a read by card type uses its index: {shown}"
+
+
+def test_reads_of_live_agents_and_workers_use_their_index_never_a_table_scan(tmp_path: Path):
+    app = App(Config(tmp_path, port=0))
+    agents, workers = app.container.get(Agents), app.container.get(Workers)
+    reads = {
+        "agents_by_role": lambda: agents.active_main_agents(),
+        "sent_agents_by_state": lambda: (workers.running_workers(), workers.queued_reviews()),
+        "sent_agents_by_update": lambda: workers.changed_since(0.0),
+        "sent_agents_by_session": lambda: workers.session_worker("s1"),
+    }
+    for index, read in reads.items():
+        plans = planned_reads(app, read)
+        steps = [step for plan in plans for step in plan]
+        assert any(index in step for step in steps), f"{index} serves its read: {plans}"
+        assert not [step for step in steps if step.startswith("SCAN agents") or step.startswith("SCAN sent_agents")], f"no read scans the agents or workers: {plans}"
