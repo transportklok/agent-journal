@@ -105,7 +105,7 @@ class DepartureCommand(Command):
             raise Rejection(f"your worktree has folders outside your task's repositories, which would be lost: {', '.join(strays)}; move or remove them")
         lying = self.branch.branch_untracked_files(worker) if worker.worktree else []
         if lying:
-            raise Rejection(f"your branch adds {', '.join(lying)}, untracked in the project: git rm --cached them, commit, clock out again")
+            raise Rejection(f"{', '.join(lying)} lie untracked in the checkout; only the agent clears that: journal stuck \"untracked in checkout\"")
         if self.branch.worktree_heads(worker) != start_heads:
             print(f"the journal committed your work and rebased it onto the project's branch, at {self.branch.project_heads(worker)}")
         if worker.rebase_due:
