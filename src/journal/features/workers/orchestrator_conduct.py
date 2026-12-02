@@ -27,12 +27,16 @@ from journal.features.workers.workers_nudges import WorkersNudges
 from journal.features.workers.workers_options import WorkersOptions
 from journal.features.workers.workers_part import WorkersPart
 from journal.features.workers.support.worker_news import WorkerNews
+from journal.support.subagent_dispatch import SubagentDispatch
+
+# the tools an orchestrator that does nothing itself may still use: finding a tool, loading a skill, and handling the subagents it sent
+HANDS_FREE_TOOLS = ("ToolSearch", "Skill", "TaskStop", "SendMessage")
 
 class OrchestratorConduct(Conduct):
     """The orchestrator's conduct, brought by its mode state to every state above it: a stop is refused while work this agent sent out waits clocked out, naming each worker, but for one it awaits, the worker itself or a run in its worktree, and once, with journal worker wait, while its workers are only still out, unless the worker news gathers their lines; a stop carries the status of every started plan, names a started plan that has not moved while another moves, and a run of the whole suite that failed after merges; the tick asks for the priorities at a phase start and every so many minutes, gives the workers' news in one line once each span when there is any, names the blocked tasks standing still, a started plan with many open tasks and no order, and every ten minutes its workers that clocked out or ended without clocking out ten minutes ago or more; a release is refused unless the orchestrator may release, a full set of places names the oldest work to check, unless only running workers take a place or the worker news gathers it, a wait written in words is named; a queued task that unblocks others is named, and a single task dispatched or sent while others of its plan wait to be handed out is named once with the queue that takes them; and a merged worker whose model did not fit its work, or that spent much on work of a settled shape, is named."""
 
     def on_tool_starting(self, event: ToolStarting, settings: Settings) -> Transition:
-        return Transition.merged(self, [check(self, event, settings) for check in (release_check, open_work_check, text_wait_check, queue_check)])
+        return Transition.merged(self, [check(self, event, settings) for check in (release_check, open_work_check, text_wait_check, queue_check, own_work_check)])
 
     def on_stop(self, event: Stop, settings: Settings) -> Transition:
         return Transition.merged(self, [crew_stop(self, event, settings), self.none(*plan_lines(event.data, event.time, settings), *suite_lines(event.data, settings))])
@@ -64,6 +68,21 @@ class OrchestratorConduct(Conduct):
             return self.none(WorkersNudges.MODEL_OVERPOWERED.create(n=event.worker.id, model=event.model))
         return self.none(WorkersNudges.MODEL_UNDERPOWERED.create(n=event.worker.id, model=event.model, send_backs=event.rejections))
 
+
+
+def own_work_check(state: BaseState, event: ToolStarting, settings: Settings) -> Transition:
+    """The orchestrator only coordinates: journal commands and subagents sent in the background pass, any other tool is
+    refused, as is a subagent in the foreground, which holds every message of the user's until it ends (2 Dec: ten minutes)."""
+    call = event.call
+    if not event.agent.is_main() or event.subagent or not settings.value(WorkersOptions.ORCHESTRATOR_HANDS_OFF) or call.skill_loaded or call.tool in HANDS_FREE_TOOLS or is_journal_line(call):
+        return state.none()
+    if isinstance(call.operation, SubagentDispatch):
+        return state.none() if call.operation.background else state.refuse(WorkersNudges.ORCHESTRATOR_FOREGROUND_SUBAGENT_REFUSAL.create())
+    return state.refuse(WorkersNudges.ORCHESTRATOR_OWN_WORK_REFUSAL.create())
+
+
+def is_journal_line(call) -> bool:
+    return bool(call.parts) and all(part.is_journal or part.is_folder_change for part in call.parts)
 
 
 def crew_stop(state: BaseState, event: Stop, settings: Settings) -> Transition:

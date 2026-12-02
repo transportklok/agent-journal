@@ -2,7 +2,7 @@ from journal.engine.states.demand_block import DemandBlock
 from journal.features.messages.messages_nudges import MessagesNudges
 from journal.features.messages.messages_options import MessagesOptions
 from journal.features.workers.states.orchestrating import Orchestrating
-from journal.features.workers.workers_options import ORCHESTRATOR_MODE
+from journal.features.workers.workers_options import ORCHESTRATOR_MODE, WorkersOptions
 from journal.support.agent_role import AgentRole
 from tests.stories.builder.story_marks import setting, story
 from tests.stories.fixtures.main.orchestrator_read_message import OrchestratorReadMessage
@@ -10,6 +10,7 @@ from tests.stories.fixtures.main.orchestrator_read_message import OrchestratorRe
 
 @story(OrchestratorReadMessage, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
 @setting(MessagesOptions.TOOL_BLOCK_LIMIT, 2)
+@setting(WorkersOptions.ORCHESTRATOR_HANDS_OFF, False)
 def test_the_orchestrators_tools_wait_after_the_set_uses_until_it_answers_the_user(story):
     """On the hosted journal the orchestrator read the user's message and made 23 tool uses over four minutes before it answered (1 Dec)."""
     message = story.messages.first
