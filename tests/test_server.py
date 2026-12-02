@@ -735,15 +735,15 @@ def test_a_chat_lists_its_last_fifty_messages_and_the_rest_on_scrolling_up(tmp_p
     try:
         messages = app.container.get(Messages)
         with app.container.get(Scope).environment(1):
-            ids = [messages.save(Message(author=Author.USER, text=f"m{n}"), Actor.system()).row_id for n in range(60)]
+            ids = [messages.save(Message(author=Author.USER, text=f"m{n}"), Actor.system()).row_id for n in range(160)]
             rows = messages.query().filter_listed("id", ids)
             no_rows = rows.filter_listed("id", ())
             listing = Listing.query_listing({})
-            assert [r.id for r in listing.listed(messages, rows, rows, no_rows)["rows"]] == ids, "a work list shows every open row, however many"
+            assert [r.id for r in listing.listed(messages, rows, rows, no_rows)["rows"]] == ids, "a work list shows every open row, however many: on 2 Dec the tasks list held 100 of 466 blocked tasks"
             page = listing.timeline(messages, rows, no_rows)
-            assert [r.id for r in page["rows"]] == ids[10:] and not page["is_last_page"], "a chat pages strictly: the last fifty, the rest on scrolling up"
-            older = Listing.query_listing({"before": str(ids[10])}).timeline(messages, rows, no_rows)
-            assert [r.id for r in older["rows"]] == ids[:10] and older["is_last_page"]
+            assert [r.id for r in page["rows"]] == ids[110:] and not page["is_last_page"], "a chat pages strictly: the last fifty, the rest on scrolling up"
+            older = Listing.query_listing({"before": str(ids[110])}).timeline(messages, rows, no_rows)
+            assert [r.id for r in older["rows"]] == ids[60:110] and not older["is_last_page"]
     finally:
         app.runtime().stop()
 
