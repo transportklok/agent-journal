@@ -127,7 +127,7 @@ class StateMachine:
             return MachineReply(agent, machine_answer.stack.bottom(), Decision.refuse("\n".join([*reasons, *lines])), keystrokes, remarks)
         if machine_answer.refusal and (line := self.nudger.refuse_with(agent, machine_answer.refusal.nudge)):
             return MachineReply(agent, machine_answer.stack.bottom(), Decision.refuse(line), keystrokes, remarks)
-        answered = MachineReply(agent, machine_answer.stack.bottom(), Decision.allowed_with("\n".join(lines)), keystrokes, remarks)
+        answered = MachineReply(agent, machine_answer.stack.bottom(), Decision.allowed_with("\n".join(lines)).with_input_changes(transition.input_changes), keystrokes, remarks)
         if transition.next_event is not None:
             return self.joined_answers(answered, self.stack_reply(agent, transition.next_event))
         return answered.merged(self.stack_reply(agent, event)) if transition.handed_down and machine_answer.stack == stack.popped() else answered
