@@ -113,8 +113,11 @@ class AgentSteps:
         (folder / f"{session}.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
         return self.observed("a Claude Code session is kept in the project's folder", None, None)
 
+    def transcript_of(self, agent: StoryAgent) -> Path:
+        return Claude.config_folder() / "projects" / Claude.folder_name(self.app.config.root) / f"{self.session_of(agent)}.jsonl"
+
     def transcript_record(self, agent: StoryAgent, record: dict) -> None:
-        transcript = Claude.config_folder() / "projects" / Claude.folder_name(self.app.config.root) / f"{self.session_of(agent)}.jsonl"
+        transcript = self.transcript_of(agent)
         transcript.parent.mkdir(parents=True, exist_ok=True)
         with transcript.open("a") as lines:
             lines.write(json.dumps(record) + "\n")
@@ -262,7 +265,12 @@ class AgentSteps:
         return self.hooked(self.agents.subject, "a subagent writes", "PreToolUse", agent_id=subagent, tool_name=self.tools.write, tool_input={"file_path": path, "content": "x"})
 
     def agent_sends_subagent_with(self, agent: StoryAgent, **tool_input) -> StepResult:
-        return self.hooked(agent, "agent sends a subagent", "PreToolUse", tool_name=self.tools.subagent, tool_input=tool_input)
+        return self.hooked(agent, "agent sends a subagent", "PreToolUse", tool_name=self.tools.subagent, tool_input=tool_input, transcript_path=str(self.transcript_of(agent)))
+
+    def agent_is_offered_the_subagent_tool_with(self, agent: StoryAgent, *fields: str) -> StepResult:
+        tool = {"name": self.tools.subagent, "input_schema": {"type": "object", "properties": {field: {"type": "string"} for field in fields}}}
+        self.transcript_record(agent, {"type": "api-request-shape", "shape": {"system": [], "tools": [tool]}})
+        return self.observed(f"the {agent.role}'s program offers it the subagent tool with {', '.join(fields)}", None, None)
 
     def agent_sends_subagent_in_the_background(self, agent: StoryAgent, role: str, job: str, subagent: str) -> StepResult:
         call = f"dispatch-{subagent}"

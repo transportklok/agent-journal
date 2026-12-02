@@ -41,6 +41,9 @@ from journal.providers.support.status_line import StatusLine
 from journal.providers.support.status_line_setting import StatusLineSetting
 from journal.support.worktree import Worktree
 from journal.providers.support.claude_trust import ClaudeTrust
+from journal.providers.support.claude_request_shape import ClaudeRequestShape
+from journal.support.tool_call import ToolCall
+from dataclasses import replace
 
 CROSS_SESSION = re.compile(r"^<cross-session-message\s+([^>]*)>(.*?)</cross-session-message>$", re.S)
 SENDER_NAME_PATTERN, SENDER_ADDRESS_PATTERN = re.compile(r'\bfrom-name="([^"]*)"'), re.compile(r'\bfrom="([^"]*)"')
@@ -49,6 +52,8 @@ SENDER_NAME_PATTERN, SENDER_ADDRESS_PATTERN = re.compile(r'\bfrom-name="([^"]*)"
 # a refused shell command is swapped for one that prints the journal's line, so the agent reads it as the command's output and the
 # program shows no hook error; any other refused tool is denied with the line
 SHELL_TOOL = "Bash"
+# the field of the Agent tool's input that sends a subagent to the background, where the tool offers the choice
+BACKGROUND_FIELD = "run_in_background"
 
 # the settings of this machine alone, never committed: the journal's hooks name this machine's paths, so they live here
 LOCAL_SETTINGS = "settings.local.json"
@@ -108,7 +113,14 @@ class Claude(Provider):
 
     @staticmethod
     def subagent(input: AgentToolInput) -> SubagentDispatch:
-        return SubagentDispatch(str(input.get("subagent_type", "")), str(input.get("model", "")), str(input.get("description", "")), str(input.get("prompt", "")), bool(input.get("run_in_background")))
+        return SubagentDispatch(str(input.get("subagent_type", "")), str(input.get("model", "")), str(input.get("description", "")), str(input.get("prompt", "")), bool(input.get(BACKGROUND_FIELD)))
+
+    def harnessed(self, call: ToolCall, transcript: str) -> ToolCall:
+        """A subagent dispatch runs in the background when the session's Agent tool has no run_in_background field, as Claude Code then sends every subagent there."""
+        operation = call.operation
+        if not isinstance(operation, SubagentDispatch) or operation.background or not transcript or not ClaudeRequestShape.latest(Path(transcript)).lacks_field(call.tool, BACKGROUND_FIELD):
+            return call
+        return replace(call, operation=replace(operation, background=True))
 
     @staticmethod
     def config_folder() -> Path:

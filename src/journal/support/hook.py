@@ -105,6 +105,10 @@ class Hook:
         return self.body.get("tool_input", {})
 
     @property
+    def transcript_path(self) -> str:
+        return str(self.body.get("transcript_path", ""))
+
+    @property
     def output(self) -> str:
         return self.output_text(self.body.get("tool_response", ""))
 

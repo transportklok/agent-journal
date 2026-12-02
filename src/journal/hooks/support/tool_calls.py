@@ -12,4 +12,5 @@ class ToolCalls:
         self.providers, self.aliases, self.classifier = providers, aliases, classifier
 
     def build(self, hook: Hook) -> ToolCall:
-        return self.providers.lookup(hook.provider).call(hook.tool, hook.input, self.aliases.names(), self.classifier)
+        provider = self.providers.lookup(hook.provider)
+        return provider.harnessed(provider.call(hook.tool, hook.input, self.aliases.names(), self.classifier), hook.transcript_path)

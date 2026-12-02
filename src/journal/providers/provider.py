@@ -356,6 +356,9 @@ class Provider(ABC):
         decoder = self.decoders.get(tool)
         return decoder(input) if decoder else UndecodedTool(tool)
 
+    def harnessed(self, call: ToolCall, transcript: str) -> ToolCall:
+        return call
+
     def call(self, tool: str, input: dict, aliases: frozenset[str], classifier: CommandClassifier) -> ToolCall:
         operation = self.operation(tool, input)
         line = operation.line()
