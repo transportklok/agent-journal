@@ -59,3 +59,65 @@ def test_the_orchestrators_subagent_may_work_in_the_shell(story):
     story.agent_sends_subagent_in_the_background(story.agents.subject, "journal-researcher", "find the routes", "a1")
     story.subagent_runs_in_the_shell("a1", "git -C platform log --oneline -5").expect_allowed()
     story.expect_stack(story.agents.subject, Orchestrating)
+
+
+@story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+def test_the_orchestrator_publishes_and_pins_a_review_page_with_the_artifact_tool(story):
+    """2 Dec: no worker or subagent has the Artifact tool, so refusing it left review pages unpublished (task 6021)."""
+    story.agent_uses_the_providers_tool(story.agents.subject, "Artifact", action="publish", path=".workspaces/scratch/5576/index.html").expect_allowed()
+    story.expect_stack(story.agents.subject, Orchestrating)
+
+
+@story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+def test_the_orchestrator_reads_the_users_doc_edits_with_the_claude_docs_tools(story):
+    story.agent_uses_the_providers_tool(story.agents.subject, "mcp__claude_ai_Claude_Docs__read", container={"kind": "project", "id": "p1"}).expect_allowed()
+    story.expect_stack(story.agents.subject, Orchestrating)
+
+
+@story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+def test_the_orchestrator_reads_the_review_page_it_publishes(story):
+    story.agent_reads(story.agents.subject, ".workspaces/scratch/5576/index.html").expect_allowed()
+    story.expect_stack(story.agents.subject, Orchestrating)
+
+
+@story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+def test_the_orchestrators_read_of_code_is_refused(story):
+    result = story.agent_reads(story.agents.subject, "platform/app/Models/Worker.php")
+    result.expect_refused(story.agents.subject, WorkersNudges.ORCHESTRATOR_OWN_WORK_REFUSAL)
+    story.expect_stack(story.agents.subject, Orchestrating)
+
+
+@story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+def test_the_orchestrators_edit_of_a_review_page_is_refused(story):
+    result = story.agent_writes(story.agents.subject, ".workspaces/scratch/5576/index.html")
+    result.expect_refused(story.agents.subject, WorkersNudges.ORCHESTRATOR_OWN_WORK_REFUSAL)
+    story.expect_stack(story.agents.subject, Orchestrating)
+
+
+@story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+def test_the_disk_rounds_measuring_commands_pass(story):
+    """Trigger 3's disk round orders these every 15 minutes; subagents are refused them too."""
+    story.agent_runs_in_the_shell(story.agents.subject, "df -h /data && docker system df && ls .journal/worktrees | wc -l").expect_allowed()
+    story.agent_runs_in_the_shell(story.agents.subject, "docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sort -k2 -h | tail -15").expect_allowed()
+    story.expect_stack(story.agents.subject, Orchestrating)
+
+
+@story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+def test_the_disk_rounds_removals_stay_refused(story):
+    result = story.agent_runs_in_the_shell(story.agents.subject, "df -h /data && docker ps -aq --filter label=com.docker.compose.project=p | xargs -r docker rm -f -v")
+    result.expect_refused(story.agents.subject, WorkersNudges.ORCHESTRATOR_OWN_WORK_REFUSAL)
+    story.expect_stack(story.agents.subject, Orchestrating)
+
+
+@story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+def test_the_audit_round_marks_its_run(story):
+    """Trigger 782 ends its round with this touch (check 4337)."""
+    story.agent_runs_in_the_shell(story.agents.subject, "touch .workspaces/scratch/audit-last-run").expect_allowed()
+    story.expect_stack(story.agents.subject, Orchestrating)
+
+
+@story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+def test_a_touch_of_any_other_file_is_refused(story):
+    result = story.agent_runs_in_the_shell(story.agents.subject, "touch platform/app/Models/Worker.php")
+    result.expect_refused(story.agents.subject, WorkersNudges.ORCHESTRATOR_OWN_WORK_REFUSAL)
+    story.expect_stack(story.agents.subject, Orchestrating)

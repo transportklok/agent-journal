@@ -28,9 +28,15 @@ from journal.features.workers.workers_options import WorkersOptions
 from journal.features.workers.workers_part import WorkersPart
 from journal.features.workers.support.worker_news import WorkerNews
 from journal.support.subagent_dispatch import SubagentDispatch
+from journal.support.file_read import FileRead
+from journal.features.workers.support.round_command import RoundCommand
 
-# the tools an orchestrator that does nothing itself may still use: finding a tool, loading a skill, and handling the subagents it sent
+# the tools an orchestrator that does nothing itself may still use: finding a tool, loading a skill, handling the subagents it sent,
+# and publishing to the user, the Artifact tools and the Claude Docs tools, which no worker or subagent has
 HANDS_FREE_TOOLS = ("ToolSearch", "Skill", "TaskStop", "SendMessage")
+PUBLISHING_TOOL_PREFIXES = ("Artifact", "mcp__claude_ai_Claude_Docs__")
+# the files the orchestrator reads to publish them: review pages
+PUBLISHED_SUFFIX = ".html"
 
 class OrchestratorConduct(Conduct):
     """The orchestrator's conduct, brought by its mode state to every state above it: a stop is refused while work this agent sent out waits clocked out, naming each worker, but for one it awaits, the worker itself or a run in its worktree, and once, with journal worker wait, while its workers are only still out, unless the worker news gathers their lines; a stop carries the status of every started plan, names a started plan that has not moved while another moves, and a run of the whole suite that failed after merges; the tick asks for the priorities at a phase start and every so many minutes, gives the workers' news in one line once each span when there is any, names the blocked tasks standing still, a started plan with many open tasks and no order, and every ten minutes its workers that clocked out or ended without clocking out ten minutes ago or more; a release is refused unless the orchestrator may release, a full set of places names the oldest work to check, unless only running workers take a place or the worker news gathers it, a wait written in words is named; a queued task that unblocks others is named, and a single task dispatched or sent while others of its plan wait to be handed out is named once with the queue that takes them; and a merged worker whose model did not fit its work, or that spent much on work of a settled shape, is named."""
@@ -71,19 +77,24 @@ class OrchestratorConduct(Conduct):
 
 
 def own_work_check(state: BaseState, event: ToolStarting, settings: Settings) -> Transition:
-    """The orchestrator only coordinates: journal commands and subagents sent in the background pass, any other tool is
+    """The orchestrator only coordinates: journal commands, subagents sent in the background, publishing to the user (the
+    Artifact and Claude Docs tools, and reading the page it publishes) and its rounds' measuring commands pass, any other tool is
     refused; a subagent sent in the foreground goes to the background instead, since in the foreground it holds every message
     of the user's until it ends (2 Dec: ten minutes), and refusing it left the orchestrator sending none at all."""
     call = event.call
-    if not event.agent.is_main() or event.subagent or not settings.value(WorkersOptions.ORCHESTRATOR_HANDS_OFF) or call.skill_loaded or call.tool in HANDS_FREE_TOOLS or is_journal_line(call):
+    if not event.agent.is_main() or event.subagent or not settings.value(WorkersOptions.ORCHESTRATOR_HANDS_OFF) or call.skill_loaded or call.tool in HANDS_FREE_TOOLS or call.tool.startswith(PUBLISHING_TOOL_PREFIXES) or is_coordinating_line(call) or is_publish_read(call):
         return state.none()
     if isinstance(call.operation, SubagentDispatch):
         return state.none() if call.operation.background else replace(state.none(WorkersNudges.ORCHESTRATOR_SUBAGENT_BACKGROUNDED.create()), input_changes=(("run_in_background", True),))
     return state.refuse(WorkersNudges.ORCHESTRATOR_OWN_WORK_REFUSAL.create())
 
 
-def is_journal_line(call) -> bool:
-    return bool(call.parts) and all(part.is_journal or part.is_folder_change for part in call.parts)
+def is_coordinating_line(call) -> bool:
+    return bool(call.parts) and all(part.is_journal or part.is_folder_change or RoundCommand(part.text).is_round_step() for part in call.parts)
+
+
+def is_publish_read(call) -> bool:
+    return isinstance(call.operation, FileRead) and call.operation.path.endswith(PUBLISHED_SUFFIX)
 
 
 def crew_stop(state: BaseState, event: Stop, settings: Settings) -> Transition:
