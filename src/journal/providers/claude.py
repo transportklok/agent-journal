@@ -272,11 +272,18 @@ class Claude(Provider):
     def reply(self, hook: Hook, decision: Decision, copy_key: str) -> Response:
         if decision.allowed and self.is_background_shell_call(hook):
             return self.foreground_run(hook, decision)
+        if decision.allowed and decision.input_changes and hook.is_pre_tool_use():
+            return self.changed_run(hook, decision)
         return super().reply(hook, decision, copy_key)
 
     @staticmethod
     def is_background_shell_call(hook: Hook) -> bool:
         return hook.is_pre_tool_use() and hook.tool == SHELL_TOOL and bool(hook.input.get("run_in_background"))
+
+    @staticmethod
+    def changed_run(hook: Hook, decision: Decision) -> Response:
+        answer = {"hookEventName": hook.hook_type.value, "permissionDecision": "allow", "updatedInput": {**hook.input, **dict(decision.input_changes)}}
+        return Response(200, {"hookSpecificOutput": {**answer, "additionalContext": decision.context} if decision.context else answer})
 
     @staticmethod
     def foreground_run(hook: Hook, decision: Decision) -> Response:

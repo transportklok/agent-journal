@@ -22,6 +22,7 @@ class Transition:
     dropped: tuple[str, ...] = ()
     handed_down: bool = False
     next_event: "AgentEvent | None" = None
+    input_changes: tuple[tuple[str, object], ...] = ()
 
     def typing(self, *keystrokes: Nudge) -> "Transition":
         return replace(self, terminal_lines=keystrokes)
@@ -47,4 +48,5 @@ class Transition:
             dropped=tuple(answer.move_name() for answer in moving[1:]),
             handed_down=move.handed_down,
             next_event=next((answer.next_event for answer in answers if answer.next_event is not None), None),
+            input_changes=tuple(change for answer in answers for change in answer.input_changes),
         )

@@ -72,12 +72,13 @@ class OrchestratorConduct(Conduct):
 
 def own_work_check(state: BaseState, event: ToolStarting, settings: Settings) -> Transition:
     """The orchestrator only coordinates: journal commands and subagents sent in the background pass, any other tool is
-    refused, as is a subagent in the foreground, which holds every message of the user's until it ends (2 Dec: ten minutes)."""
+    refused; a subagent sent in the foreground goes to the background instead, since in the foreground it holds every message
+    of the user's until it ends (2 Dec: ten minutes), and refusing it left the orchestrator sending none at all."""
     call = event.call
     if not event.agent.is_main() or event.subagent or not settings.value(WorkersOptions.ORCHESTRATOR_HANDS_OFF) or call.skill_loaded or call.tool in HANDS_FREE_TOOLS or is_journal_line(call):
         return state.none()
     if isinstance(call.operation, SubagentDispatch):
-        return state.none() if call.operation.background else state.refuse(WorkersNudges.ORCHESTRATOR_FOREGROUND_SUBAGENT_REFUSAL.create())
+        return state.none() if call.operation.background else replace(state.none(WorkersNudges.ORCHESTRATOR_SUBAGENT_BACKGROUNDED.create()), input_changes=(("run_in_background", True),))
     return state.refuse(WorkersNudges.ORCHESTRATOR_OWN_WORK_REFUSAL.create())
 
 
