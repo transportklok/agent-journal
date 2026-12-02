@@ -8,10 +8,13 @@ from journal.features.shell.support.unsupervised_journal import UnsupervisedJour
 from journal.supervisor_link import SupervisorLink
 
 WAITING_FOLDER = "restart-waiting"
+# the longest a restart waits on running commands: while it waits every worker's test run is refused, and on 2 Dec one waited
+# from 20:26 to 21:38 UTC on test runs of 20 minutes and more, every clock-out in that hour refused and its worker ended
+WAIT_LIMIT_SECONDS = 600
 
 
 class RestartQueue:
-    """A restart of an environment's journal, done at once while none of its commands runs, else marked as waiting on the commands running then and done by RestartWait once the last of those ends, so a restart never cuts a running command off and never waits on one started after it was asked; the command asking for the restart is not counted. A restart the supervisor refuses raises UnsupervisedJournal and leaves no restart marker."""
+    """A restart of an environment's journal, done at once while none of its commands runs, else marked as waiting on the commands running then and done by RestartWait once the last of those ends or WAIT_LIMIT_SECONDS have passed, so a restart cuts a running command off only after ten minutes and never waits on one started after it was asked; the command asking for the restart is not counted. A restart the supervisor refuses raises UnsupervisedJournal and leaves no restart marker."""
 
     def __init__(self, outputs: CommandOutputs, supervisor: SupervisorLink, config: Config, lifecycle: Lifecycle) -> None:
         self.outputs, self.supervisor, self.config, self.lifecycle = outputs, supervisor, config, lifecycle
@@ -42,9 +45,10 @@ class RestartQueue:
     def is_waiting(self, environment_id: int) -> bool:
         return (self.waiting_folder() / str(environment_id)).is_file()
 
-    def release(self, environment_id: int) -> None:
-        numbers = [int(entry) for entry in (self.waiting_folder() / str(environment_id)).read_text().split() if entry.isdigit()]
-        if self.outputs.running_among(numbers):
+    def release(self, environment_id: int, now: float) -> None:
+        waiting_file = self.waiting_folder() / str(environment_id)
+        numbers = [int(entry) for entry in waiting_file.read_text().split() if entry.isdigit()]
+        if self.outputs.running_among(numbers) and now - waiting_file.stat().st_mtime < WAIT_LIMIT_SECONDS:
             return
         self.restarted(environment_id)
 

@@ -1,4 +1,5 @@
 import os
+import time
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,7 +8,7 @@ from types import SimpleNamespace
 from journal.console.commands.setup_command import RESTART_FAILED, SetupCommand
 from journal.engine.lifecycle import Lifecycle
 from journal.features.shell.jobs.restart_wait import RestartWait
-from journal.features.shell.support.restart_queue import RestartQueue
+from journal.features.shell.support.restart_queue import WAIT_LIMIT_SECONDS, RestartQueue
 from journal.features.shell.support.unsupervised_journal import UnsupervisedJournal
 from journal.support.supervisor_reply import SupervisorReply
 
@@ -91,7 +92,7 @@ class RestartWaitTest(unittest.TestCase):
         restarts = queue(self.home, SupervisorReply(True))
         restarts.record_wait(2, ["62756", "62761", "62762", "62767", "62768", "62773"])
 
-        RestartWait(restarts).tick(0.0)
+        RestartWait(restarts).tick(time.time())
 
         self.assertEqual([2], restarts.supervisor.asked)
         self.assertFalse(restarts.is_waiting(2))
@@ -101,7 +102,17 @@ class RestartWaitTest(unittest.TestCase):
         restarts = queue(self.home, SupervisorReply(True), running=(62773,))
         restarts.record_wait(2, ["62756", "62773"])
 
-        RestartWait(restarts).tick(0.0)
+        RestartWait(restarts).tick(time.time())
 
         self.assertEqual([], restarts.supervisor.asked)
         self.assertTrue(restarts.is_waiting(2))
+
+    def test_a_restart_goes_through_after_waiting_ten_minutes_on_a_held_output_that_still_runs(self) -> None:
+        """2 Dec: a restart waited from 20:26 to 21:38 UTC on 20-minute test runs, and every worker's test run in that hour was refused."""
+        restarts = queue(self.home, SupervisorReply(True), running=(62773,))
+        restarts.record_wait(2, ["62773"])
+
+        RestartWait(restarts).tick(time.time() + WAIT_LIMIT_SECONDS)
+
+        self.assertEqual([2], restarts.supervisor.asked)
+        self.assertFalse(restarts.is_waiting(2))
