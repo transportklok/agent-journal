@@ -2787,7 +2787,7 @@ def message_wait_interrupt(app: App, monkeypatch, using_tools: bool):
     monkeypatch.setattr(SupervisorLink, "_send", lambda self, environment_id, verb, fields: transmitted.append((verb, fields)))
     link, typed = app.container.get(SupervisorLink), app.container.get(TypedLines)
     typed.work(1)
-    turn = SimpleNamespace(is_using_tools=lambda agent: using_tools)
+    turn = SimpleNamespace(is_finished=lambda agent: not using_tools)
     listener = MessageWaitInterrupt(typed, turn, link, SimpleNamespace(show=lambda *arguments, **options: None))
     main = SimpleNamespace(is_main=lambda: True)
     return listener, link, transmitted, lambda time: SimpleNamespace(silence_seconds=0.0, agent=main, environment_id=1, session="s-1", time=time)
