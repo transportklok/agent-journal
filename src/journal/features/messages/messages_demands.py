@@ -18,6 +18,7 @@ def unread(data: FeatureData) -> MessageRequirement | None:
     return MessageRequirement(messages.unread) if messages.unread else None
 
 
+READING_NOUNS = frozenset({"message"})
 ANSWERING_NOUNS = frozenset({"message", "ask", "stuck", "task", "plan", "search"})
 
 
@@ -26,12 +27,21 @@ def answering_command(event: ToolStarting) -> bool:
     return all(part.journal_noun in ANSWERING_NOUNS for part in event.call.parts if part.is_journal)
 
 
+def reading_command(event: ToolStarting) -> bool:
+    """A journal message command, the read above all: once a message waits past the deadline unread, it alone goes through."""
+    return all(part.journal_noun in READING_NOUNS for part in event.call.parts if part.is_journal)
+
+
 def answer_exemption(event: ToolStarting, requirement: MessageRequirement) -> bool:
     return any(path.startswith(folder) for path in event.call.read_paths for folder in requirement.folders)
 
 
+# a span no agent spends: the read hold comes from its deadline alone, and it never counts down in the agent's lines
+NEVER_SPENT = 10**9
+
+
 class MessagesDemands:
-    """What the messages feature demands of the agent: a message read is answered before its span runs out, every tool but reads of the message's files then refused; an unread message is read before its span runs out, its writes then refused."""
+    """What the messages feature demands of the agent: a message read is answered before its span runs out, every tool but reads of the message's files then refused; an unread message is read before its span runs out, its writes then refused, and once it waits unread past the deadline every tool but a journal message command; on 2 Dec the orchestrator went on for three and a half minutes of journal commands with the user's message unread."""
 
     REPLY = Demand(
         key="messages.reply",
@@ -53,4 +63,16 @@ class MessagesDemands:
         exemption=lambda event, requirement: False,
         span=lambda settings: Timeout.tool_uses(settings.integer(MessagesOptions.EDIT_BLOCK_LIMIT)),
         block_scope=lambda event: bool(event.call.writes),
+    )
+    READ_DUE = Demand(
+        key="messages.read_due",
+        requirement=unread,
+        line=lambda requirement, balance: MessagesNudges.inbox_countdown(requirement.numbers, balance),
+        refusal=lambda requirement: MessagesNudges.UNREAD_TOOL_BLOCK.create(messages=", ".join(str(n) for n in requirement.numbers)),
+        exemption=lambda event, requirement: False,
+        span=lambda settings: Timeout.tool_uses(NEVER_SPENT),
+        block_scope=lambda event: True,
+        silence=lambda settings: Timeout.tool_uses(NEVER_SPENT),
+        deadline=lambda settings: settings.integer(MessagesOptions.ANSWER_DEADLINE),
+        journal_exemption=reading_command,
     )
