@@ -1,6 +1,7 @@
 """Phase three: the server answers real HTTP on a free port; tasks are created, read, started and finished over it."""
 
 import json
+import os
 import time
 import re
 from pathlib import Path
@@ -1632,6 +1633,23 @@ def test_the_database_is_copied_online_and_only_the_newest_two_copies_stay(app: 
     backup.tick(now + 16 * 60)
     backup.tick(now + 32 * 60)
     assert len(backup.copies()) == 2, "only the newest two copies stay"
+
+
+def test_a_hand_made_copy_in_the_backup_folder_is_neither_taken_for_the_newest_copy_nor_removed(app: App):
+    # 2 Dec: journal-before-orphan-release-20261118.db sorted above every timed copy, so the 1 GB database was copied
+    # every minute and the build server's disk stood at 48% IO pressure.
+    from journal.features.health.jobs.database_backup import DatabaseBackup
+    backup, now = app.container.get(DatabaseBackup), time.time()
+    backup.folder().mkdir(parents=True, exist_ok=True)
+    hand_made = backup.folder() / "journal-before-orphan-release-20261118.db"
+    hand_made.write_bytes(b"")
+    os.utime(hand_made, (now - 14 * 86400, now - 14 * 86400))
+    backup.tick(now)
+    backup.tick(now + 60)
+    assert len(backup.copies()) == 1, "a copy younger than the set minutes is not copied again, whatever else lies in the folder"
+    backup.tick(now + 16 * 60)
+    backup.tick(now + 32 * 60)
+    assert len(backup.copies()) == 2 and hand_made.exists(), "only the timed copies are pruned; a hand-made copy stays"
 
 
 def test_a_chat_page_holds_its_limit_of_written_messages_with_every_mark_between_them(server, app: App):

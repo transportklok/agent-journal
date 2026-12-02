@@ -31,4 +31,4 @@ class DatabaseBackup(Job):
         return self.config.home / "backups-watch"
 
     def copies(self) -> list[Path]:
-        return sorted(self.folder().glob("journal-*.db"), reverse=True)
+        return sorted(self.folder().glob("journal-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].db"), reverse=True)
