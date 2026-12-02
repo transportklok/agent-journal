@@ -1,4 +1,5 @@
 import re
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -569,7 +570,7 @@ class WorkerBranch:
         if not self.removed_root.is_dir():
             return
         for folder in self.removed_root.iterdir():
-            shutil.rmtree(folder)
+            shutil.rmtree(folder, onexc=opened_and_removed)
 
     def pruned(self, branch: str, checkouts: list[Path]) -> None:
         for checkout in checkouts:
@@ -598,3 +599,23 @@ class WorkerBranch:
     def leftover(self, worker: Worker) -> str:
         files = self.remaining(worker)
         return f"it left {len(files)} uncommitted files or unpushed commits in its worktree {self.folder(worker)}: {', '.join(files[:10])}" if files else ""
+
+
+def opened_and_removed(function, path: str, failure: BaseException) -> None:
+    """Opens a folder closed to its own owner, as a Docker overlay's work folder in a test stack is (mode 000), and removes
+    the path again: such a folder stopped every removal on the hosted journal (2 Dec); any other failure is raised."""
+    if not isinstance(failure, PermissionError):
+        raise failure
+    parent = os.path.dirname(path)
+    for closed in (path, parent):
+        if os.path.isdir(closed) and not os.path.islink(closed):
+            os.chmod(closed, 0o700)
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path, onexc=refused_again)
+    else:
+        os.unlink(path)
+
+
+def refused_again(function, path: str, failure: BaseException) -> None:
+    raise failure
+
