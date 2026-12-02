@@ -12,7 +12,7 @@ from journal.support.actor import Actor
 
 
 class WorktreeCleanup(Job):
-    """Every hour, in every environment of this machine, deletes the worktree of each retired worker and retires each worker at rest past the set hours with nothing unmerged, worktree and all; a worktree holding uncommitted files stays."""
+    """Every hour, deletes what an earlier removal moved aside and left, and in every environment of this machine deletes the worktree of each retired worker and retires each worker at rest past the set hours with nothing unmerged, worktree and all; a worktree holding uncommitted files stays."""
 
     interval_seconds = 3600.0
 
@@ -20,6 +20,7 @@ class WorktreeCleanup(Job):
         self.workers, self.branch, self.actions, self.environments, self.scope, self.settings = workers, branch, actions, environments, scope, settings
 
     def tick(self, time: float) -> None:
+        self.branch.removed_emptied()
         for environment in self.environments.rows():
             with self.scope.environment(environment.row_id):
                 for worker in self.workers.with_worktree():
