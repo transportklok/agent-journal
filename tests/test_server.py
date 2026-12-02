@@ -1,6 +1,7 @@
 """Phase three: the server answers real HTTP on a free port; tasks are created, read, started and finished over it."""
 
 import json
+import os
 import time
 import re
 from pathlib import Path
@@ -1632,6 +1633,21 @@ def test_the_database_is_copied_online_and_only_the_newest_two_copies_stay(app: 
     backup.tick(now + 16 * 60)
     backup.tick(now + 32 * 60)
     assert len(backup.copies()) == 2, "only the newest two copies stay"
+
+
+def test_a_file_put_in_the_backup_folder_by_hand_neither_starts_a_copy_nor_is_removed(app: App):
+    from journal.features.health.jobs.database_backup import DatabaseBackup
+    backup, now = app.container.get(DatabaseBackup), time.time()
+    backup.folder().mkdir(parents=True, exist_ok=True)
+    kept = backup.folder() / "journal-before-orphan-release-20261118.db"
+    kept.write_text("a copy kept by hand")
+    os.utime(kept, (now - 14 * 86400, now - 14 * 86400))
+    backup.tick(now)
+    backup.tick(now + 60)
+    assert len(backup.copies()) == 1, "a hand-kept file, whose name sorts before every copy's, is not taken for the newest copy, so the database is not copied every minute"
+    backup.tick(now + 16 * 60)
+    backup.tick(now + 32 * 60)
+    assert kept.read_text() == "a copy kept by hand" and len(backup.copies()) == 2, "and it is not counted among the copies kept, nor removed with the older ones"
 
 
 def test_a_chat_page_holds_its_limit_of_written_messages_with_every_mark_between_them(server, app: App):
