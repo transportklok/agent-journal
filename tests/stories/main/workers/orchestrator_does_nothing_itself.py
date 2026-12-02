@@ -35,6 +35,23 @@ def test_a_subagent_sent_in_the_background_passes(story):
 
 
 @story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+def test_a_subagent_passes_when_the_program_sends_every_subagent_to_the_background(story):
+    """2 Dec: Claude Code 2.1.326 offers the Agent tool without run_in_background, and every subagent it sends runs in the background."""
+    story.agent_is_offered_the_subagent_tool_with(story.agents.subject, "description", "prompt", "subagent_type", "model")
+    result = story.agent_sends_subagent_with(story.agents.subject, subagent_type="journal-researcher", model="haiku", description="find the routes", prompt="find the routes")
+    result.expect_allowed()
+    story.expect_stack(story.agents.subject, Orchestrating)
+
+
+@story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+def test_a_subagent_sent_in_the_foreground_is_refused_where_the_program_offers_the_background(story):
+    story.agent_is_offered_the_subagent_tool_with(story.agents.subject, "description", "prompt", "subagent_type", "model", "run_in_background")
+    result = story.agent_sends_subagent_with(story.agents.subject, subagent_type="journal-researcher", model="haiku", description="find the routes", prompt="find the routes")
+    result.expect_refused(story.agents.subject, WorkersNudges.ORCHESTRATOR_FOREGROUND_SUBAGENT_REFUSAL)
+    story.expect_stack(story.agents.subject, Orchestrating)
+
+
+@story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
 @setting(WorkersOptions.ORCHESTRATOR_HANDS_OFF, False)
 def test_with_the_switch_off_the_orchestrator_may_work_itself(story):
     story.agent_runs_in_the_shell(story.agents.subject, "git -C platform log --oneline -5").expect_allowed()
