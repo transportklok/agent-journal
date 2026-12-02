@@ -82,6 +82,8 @@ def own_work_check(state: BaseState, event: ToolStarting, settings: Settings) ->
     refused; a subagent sent in the foreground goes to the background instead, since in the foreground it holds every message
     of the user's until it ends (2 Dec: ten minutes), and refusing it left the orchestrator sending none at all."""
     call = event.call
+    if event.agent.is_main() and not event.subagent and settings.value(WorkersOptions.ORCHESTRATOR_HANDS_OFF) and (secret := secret_run(call)):
+        return state.none(WorkersNudges.ORCHESTRATOR_SECRET_RUN_LINE.create(secret=secret))
     if not event.agent.is_main() or event.subagent or not settings.value(WorkersOptions.ORCHESTRATOR_HANDS_OFF) or call.skill_loaded or call.tool in HANDS_FREE_TOOLS or call.tool.startswith(PUBLISHING_TOOL_PREFIXES) or is_coordinating_line(call) or is_publish_read(call):
         return state.none()
     if isinstance(call.operation, SubagentDispatch):
@@ -231,3 +233,8 @@ def news_lines(event: Ticked, settings: Settings) -> tuple[Nudge, ...]:
 
 def is_full(dispatched: tuple, limit: int) -> bool:
     return limit > 0 and len(dispatched) >= limit
+
+
+def secret_run(call) -> str:
+    """The secret a journal secret run of the call hands a program: the one work the orchestrator keeps, since a worker may not have it."""
+    return next((words[3] for part in call.parts if part.is_journal and (words := part.text.split())[1:3] == ["secret", "run"] and len(words) > 3), "")

@@ -10,6 +10,7 @@ class WorkersNudges:
     COMMAND_KIND_REFUSAL = Nudge("workers", "workers_only_edit", "a worker only reads, searches and edits, not {{command|cap=24}}", "queue tests and builds with the journal", repeat=Timeout.seconds(0))
     SUBAGENT_COMMAND_REFUSAL = Nudge("workers", "subagents_only_read", "a subagent only reads and searches, not {{command|cap=24}}", "", repeat=Timeout.seconds(0))
     ORCHESTRATOR_OWN_WORK_REFUSAL = Nudge("workers", "orchestrator_does_nothing_itself", "the orchestrator does nothing itself: a task goes to a worker, any other job to a subagent", "", repeat=Timeout.seconds(0))
+    ORCHESTRATOR_SECRET_RUN_LINE = Nudge("workers", "orchestrator_asks_for_helpers_on_a_secret", "if a worker could not use secret {{secret}}, ask the user to let helpers have it", "Secrets page", repeat=Timeout.seconds(0))
     ORCHESTRATOR_SUBAGENT_BACKGROUNDED = Nudge("workers", "orchestrator_subagents_in_background", "the journal runs your subagent in the background: its result comes when it ends", "", repeat=Timeout.seconds(0))
     WORKER_GIT_REFUSAL = Nudge("workers", "worker_runs_no_git", "never run git; the journal commits at clock-out", "on a clash, fix the files, then `journal clock-out \"<report>\"`", repeat=Timeout.seconds(0))
     OUTPUT_UNFINISHED = Nudge("workers", "own_output_running", "output {{n}} still runs and ends when you stop", "wait for it, then stop", repeat=Timeout.seconds(0))

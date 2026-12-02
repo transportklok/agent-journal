@@ -21,6 +21,16 @@ def test_the_orchestrators_journal_commands_pass(story):
 
 
 @story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+def test_the_orchestrators_run_with_a_secret_passes_and_it_is_told_to_ask_for_helpers_on_it(story):
+    """Redmar (2 Dec): only work that needs secret rights stays with the orchestrator, which does it now and asks the user to fix
+    the rights so a subagent does it in the future."""
+    result = story.agent_runs_in_the_shell(story.agents.subject, "journal secret run 11 --env -- psql -f organisations.sql")
+    result.expect_allowed()
+    result.expect_agent_told(story.agents.subject, WorkersNudges.ORCHESTRATOR_SECRET_RUN_LINE, secret="11")
+    story.expect_stack(story.agents.subject, Orchestrating)
+
+
+@story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
 def test_a_subagent_sent_in_the_background_passes(story):
     result = story.agent_sends_subagent_with(story.agents.subject, subagent_type="journal-researcher", model="haiku", description="find the routes", prompt="find the routes", run_in_background=True)
     result.expect_allowed()
