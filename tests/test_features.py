@@ -7916,3 +7916,14 @@ def test_a_completed_worker_that_had_clocked_out_is_no_longer_waiting_to_be_chec
         workers.save(worker.finished(10.0, "its work was acted on"), Actor.system())
         assert workers.checkable_workers() == [], "a completed worker is not named on Stop"
         assert workers.find(worker.id).state == WorkerState.RELEASED
+
+
+def test_the_hourly_cleanup_deletes_worktrees_moved_aside_and_left_by_an_earlier_removal(app: App):
+    """2 Dec: 76 worktrees, some 110 GB, lay in .journal/removed-worktrees, their clearing lost to restarts."""
+    from journal.features.workers.jobs.worktree_cleanup import WorktreeCleanup
+    from journal.features.workers.support.worker_branch import WorkerBranch
+    left = app.container.get(WorkerBranch).removed_root / "2756-Fridtjof-Nansen" / "platform"
+    left.mkdir(parents=True)
+    (left / "vendor.txt").write_text("a copy")
+    app.container.get(WorktreeCleanup).tick(timing.time())
+    assert not any(app.container.get(WorkerBranch).removed_root.iterdir()), "what was moved aside is gone"
