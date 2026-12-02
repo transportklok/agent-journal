@@ -7958,5 +7958,8 @@ def test_the_hourly_cleanup_deletes_worktrees_moved_aside_and_left_by_an_earlier
     left = app.container.get(WorkerBranch).removed_root / "2756-Fridtjof-Nansen" / "platform"
     left.mkdir(parents=True)
     (left / "vendor.txt").write_text("a copy")
+    closed = left / "work" / "work"
+    closed.mkdir(parents=True)
+    closed.chmod(0)
     app.container.get(WorktreeCleanup).tick(timing.time())
-    assert not any(app.container.get(WorkerBranch).removed_root.iterdir()), "what was moved aside is gone"
+    assert not any(app.container.get(WorkerBranch).removed_root.iterdir()), "what was moved aside is gone, a Docker work folder closed to its owner too"
