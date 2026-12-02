@@ -61,6 +61,11 @@ class TypedLines:
     def pending_remarks(self, environment_id: int) -> list[str]:
         return self.matching_lines(lambda h: h.environment_id == environment_id and h.is_remark)
 
+    def oldest_held_at(self, environment_id: int, start: str) -> float | None:
+        """When the oldest line held for the environment that starts with these words was queued, or none."""
+        times = [h.line_at for h in self._held if h.environment_id == environment_id and not h.is_remark and h.line.startswith(start)]
+        return min(times) if times else None
+
     def pending_instructions(self, environment_id: int) -> list[str]:
         return self.matching_lines(lambda h: h.environment_id == environment_id and not h.is_remark)
 
