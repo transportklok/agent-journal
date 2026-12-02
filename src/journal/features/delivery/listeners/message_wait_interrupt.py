@@ -13,10 +13,10 @@ MESSAGE_LINE = f"{JOURNAL_PREFIX} new message"
 
 
 class MessageWaitInterrupt(AgentListener[Ticked]):
-    """A message of the user's that waits two minutes for the main agent while it sits in one tool call, a subagent it waits on
-    or a long command, interrupts that call with an Escape, once every two minutes at most, so the agent's turn ends and the
+    """A message of the user's that waits two minutes for the main agent while it is in a turn, thinking, in a tool call, a
+    subagent it waits on or a long command, interrupts it with an Escape, once every two minutes at most, so the agent's turn ends and the
     message reaches it: the lines ride the answers of the hooks, and a call that runs ten minutes gives none (2 Dec: the
-    orchestrator waited ten minutes on a subagent while five of the user's messages went unread)."""
+    orchestrator waited ten minutes on a subagent, and later thought five minutes without a tool, while the user's messages went unread)."""
 
     def __init__(self, typed: TypedLines, turn: Turn, supervisor: SupervisorLink, cards: MomentCards) -> None:
         self.typed, self.turn, self.supervisor, self.cards = typed, turn, supervisor, cards
@@ -35,4 +35,4 @@ class MessageWaitInterrupt(AgentListener[Ticked]):
             return False
         if event.time - self.interrupted_at.get(event.environment_id, 0.0) < WAIT_LIMIT_SECONDS:
             return False
-        return event.agent.is_main() and self.turn.is_using_tools(event.agent)
+        return event.agent.is_main() and not self.turn.is_finished(event.agent)
