@@ -7,6 +7,7 @@ from journal.features.memory.commands.rule_command import RuleCommand
 from journal.features.plugins.feature import PluginsFeature
 from journal.features.reports.commands.report_command import ReportCommand
 from journal.features.search.commands.search_command import SearchCommand
+from journal.features.secrets.commands.secret_command import SecretCommand
 from journal.features.shell.commands.worker_output_command import WorkerOutputCommand
 from journal.features.shell.commands.reader_command import ReaderCommand
 from journal.features.tasks.commands.impasse_command import ImpasseCommand
@@ -42,6 +43,7 @@ class WorkerHelper(Helper):
         (ReportCommand, ("create", "show")),
         (RuleCommand, ("list", "read")),
         (SearchCommand, ("find",)),
+        (SecretCommand, ("list", "show", "run")),
         (ImpasseCommand, ("declare",)),
         (WorkerTaskCommand, ("log", "show")),
         (WorkerTestsCommand, ("turn",)),
