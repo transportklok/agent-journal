@@ -2776,3 +2776,42 @@ def test_a_wake_line_given_up_on_leaves_the_idle_agent_resting_so_the_next_line_
     link.type(1, "the second message")
     batch_waited(app)
     assert transmitted[-1].get("line") == "[journal] the second message", transmitted
+
+
+def message_wait_interrupt(app: App, monkeypatch, using_tools: bool):
+    from types import SimpleNamespace
+    from journal.supervisor_link import SupervisorLink
+    from journal.support.typed_lines import TypedLines
+    from journal.features.delivery.listeners.message_wait_interrupt import MessageWaitInterrupt
+    transmitted = []
+    monkeypatch.setattr(SupervisorLink, "_send", lambda self, environment_id, verb, fields: transmitted.append((verb, fields)))
+    link, typed = app.container.get(SupervisorLink), app.container.get(TypedLines)
+    typed.work(1)
+    turn = SimpleNamespace(is_using_tools=lambda agent: using_tools)
+    listener = MessageWaitInterrupt(typed, turn, link, SimpleNamespace(show=lambda *arguments, **options: None))
+    main = SimpleNamespace(is_main=lambda: True)
+    return listener, link, transmitted, lambda time: SimpleNamespace(silence_seconds=0.0, agent=main, environment_id=1, session="s-1", time=time)
+
+
+def test_a_user_message_held_two_minutes_while_the_agent_sits_in_one_tool_call_interrupts_it_once(app: App, monkeypatch):
+    """2 Dec: the orchestrator waited ten minutes on a subagent while five of the user's messages went unread."""
+    from journal.features.delivery.listeners.message_wait_interrupt import ESCAPE, WAIT_LIMIT_SECONDS
+    listener, link, transmitted, ticked = message_wait_interrupt(app, monkeypatch, using_tools=True)
+    link.type(1, "new message 9")
+    queued_at = link.typed.oldest_held_at(1, "[journal] new message")
+    listener.handle(ticked(queued_at + WAIT_LIMIT_SECONDS - 1))
+    listener.handle(ticked(queued_at + WAIT_LIMIT_SECONDS))
+    listener.handle(ticked(queued_at + WAIT_LIMIT_SECONDS + 30))
+    assert [fields.get("keys") for verb, fields in transmitted if verb == "keys"] == [ESCAPE], transmitted
+
+
+def test_a_user_message_held_while_the_agent_is_between_turns_or_a_journal_line_held_never_interrupts(app: App, monkeypatch):
+    from journal.features.delivery.listeners.message_wait_interrupt import WAIT_LIMIT_SECONDS
+    listener, link, transmitted, ticked = message_wait_interrupt(app, monkeypatch, using_tools=False)
+    link.type(1, "new message 9")
+    listener.handle(ticked(10 ** 12))
+    busy, link, transmitted_busy, ticked_busy = message_wait_interrupt(app, monkeypatch, using_tools=True)
+    link.clear(1)
+    link.type(1, "check 4 failed")
+    busy.handle(ticked_busy(10 ** 12 + WAIT_LIMIT_SECONDS))
+    assert not [verb for verb, fields in transmitted + transmitted_busy if verb == "keys"], (transmitted, transmitted_busy)
