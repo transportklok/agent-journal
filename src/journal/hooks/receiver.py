@@ -80,12 +80,9 @@ class Receiver:
             self._blocking(return_event, self.role_listeners.answer_listeners(return_event))
         if self.registry.role_file(agent.role).has_transcript():
             self.transcript_answered(hook, event)
-        with self.stages.timed("hook entry"):
-            entry = self.recorded(hook, environment, event)
         decision = self._blocking(event, self.role_listeners.answer_listeners(event))
-        entry = self.answer_recorded(entry, decision, hook)
+        self.deferred.add(partial(self.recorded, hook, environment, {**hook.stored(), **event.recorded(), **decision.recorded(), **self.measure(hook)}, type(event).__name__))
         self._defer(event)
-        self.measure_stored(entry, hook)
         return decision
 
     def transcript_answered(self, hook: Hook, event: AgentEvent) -> None:
@@ -98,8 +95,10 @@ class Receiver:
             return self.worker_hooks.is_proven(hook) or self.checker_hooks.is_proven(hook)
         return self.launches.is_launch(environment.name, hook.launch)
 
-    def recorded(self, hook: Hook, environment: Environment, event: AgentEvent) -> Entry:
-        return self.entries.recorded(Entry(environment_id=environment.row_id, entry_type=type(event).__name__, actor=Actor.agent(hook.session), data={**hook.stored(), **event.recorded()}, idempotency=hook.key()), Actor.agent(hook.session))
+    def recorded(self, hook: Hook, environment: Environment, data: dict, entry_type: str) -> None:
+        """The hook's entry with its answer and its time, written after the reply so no hook waits on the write lock."""
+        with self.stages.timed("hook entry"):
+            self.entries.recorded(Entry(environment_id=environment.row_id, entry_type=entry_type, actor=Actor.agent(hook.session), data=data, idempotency=hook.key()), Actor.agent(hook.session))
 
     def is_resent(self, hook: Hook) -> bool:
         return bool(self.entries.keyed(hook.key()))
@@ -113,18 +112,12 @@ class Receiver:
         self.bus.dispatch(self.translation.unbound(hook, environment))
         return Decision()
 
-    def answer_recorded(self, entry: Entry, decision: Decision, hook: Hook) -> Entry:
-        return self.entries.save(entry.with_merged("data", decision.recorded()), Actor.agent(hook.session))
-
-    def measure_stored(self, entry: Entry, hook: Hook) -> None:
+    def measure(self, hook: Hook) -> dict:
         if not hook.started_ms:
-            return
+            return {}
         measure = HookMeasure(elapsed_ms=int(self.time_source.seconds() * 1000) - hook.started_ms, boot_wait_ms=round(hook.boot_wait_seconds * 1000))
         self.recorder.measured(HOOK, f"/hooks/{hook.hook_type.value}", measure.elapsed_ms)
-        self.deferred.add(partial(self.measure_saved, entry, measure, hook.session))
-
-    def measure_saved(self, entry: Entry, measure: HookMeasure, session: str) -> None:
-        self.entries.save(entry.with_merged("data", measure.recorded()), Actor.agent(session))
+        return measure.recorded()
 
     def _immediate(self, event: AgentEvent) -> None:
         for listener in self.role_listeners.answer_listeners(event):

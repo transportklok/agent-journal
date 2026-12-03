@@ -138,6 +138,9 @@ class CommandOutputs(ScopedRepository[CommandOutput]):
     def carded_runs(self, session: str | None) -> list[CommandOutput]:
         return [output for output in self.selected(self.query().filter(session=session, ended=False).order("id")) if output.has_run_long(self.time_source.seconds())]
 
+    def session_running(self, session: str) -> list[CommandOutput]:
+        return self.selected(self.query().filter(session=session, moved=True, ended=False).order("id"))
+
     def watched(self, session: str | None) -> list[CommandOutput]:
         return self.selected(self.query().filter(session=session, is_watched=True).order("id"))
 

@@ -111,3 +111,95 @@ def test_an_ended_output_stops_its_reader_until_its_row_changes_and_a_running_on
     carded.pop()
     refresh.tick(4.0)
     assert refresh.settled == set(), "an output no longer carded is forgotten"
+
+
+def test_a_transaction_holding_the_write_lock_over_a_second_is_logged_with_its_caller(tmp_path, monkeypatch, capsys):
+    from journal.config import Config
+    from journal.db.connection import Connection
+    from journal.support.large_reads import LargeReads
+    from journal.support.masks import Masks
+    from journal.support.query_times import QueryTimes
+    from journal.support.secret_values import SecretValues
+    from journal.support.stage_times import StageTimes
+    import journal.support.slow_transactions as slow_transactions
+    connection = Connection(tmp_path / "journal.db", Masks(SecretValues(Config(tmp_path))), StageTimes(), QueryTimes(), LargeReads())
+
+    def quick_write():
+        with connection.transaction():
+            connection.execute("CREATE TABLE quick (x)")
+
+    def held_write():
+        with connection.transaction():
+            connection.execute("CREATE TABLE held (x)")
+    monkeypatch.setattr(slow_transactions, "SLOW_SECONDS", 60.0)
+    quick_write()
+    assert not (tmp_path / "runtime" / "slow-transactions.log").exists(), "a transaction under the limit writes nothing"
+    monkeypatch.setattr(slow_transactions, "SLOW_SECONDS", -1.0)
+    held_write()
+    written = (tmp_path / "runtime" / "slow-transactions.log").read_text().splitlines()
+    assert len(written) == 1 and " SLOW transaction held=" in written[0] and " waited=" in written[0], written
+    assert written[0].endswith("held_write") and "tests/test_stall_fixes.py:" in written[0], "the line names the code that held the lock, past the write funnel"
+    assert written[0] in capsys.readouterr().err
+    connection.close()
+
+
+def test_a_check_starts_its_process_outside_the_write_lock(app, monkeypatch):
+    from journal.db.connection import Connection
+    from journal.features.checks.support.check_runner import CheckRunner
+    from journal.repositories.checks import Checks
+    from journal.support.actor import Actor
+    from journal.support.caller import Caller
+    checks, runner, connection = app.container.get(Checks), app.container.get(CheckRunner), app.container.get(Connection)
+    app.console().run(["check", "create", "Quick", "--command", "true"], Caller.user("main"))
+    held, launched = [], CheckRunner.launched
+    monkeypatch.setattr(CheckRunner, "launched", lambda self, check, report: held.append(connection._writing._is_owned()) or launched(self, check, report))
+    check = checks.find(1)
+    runner.start(check, Actor.system())
+    assert held == [False], "the check's process is started while no write is held, so no hook waits on it"
+    for thread in [thread for thread in threading.enumerate() if thread.name == "check-1"]:
+        thread.join(5)
+    assert checks.find(1).verdict() == "passed"
+
+
+def test_a_done_or_cancelled_task_deletes_the_check_its_block_made_and_a_new_gate_runs_every_ten_minutes(app):
+    from journal.features.tasks.support.waits import GATE_MINUTES
+    from journal.repositories.checks import Checks
+    from journal.support.caller import Caller
+    console, checks, user = app.console(), app.container.get(Checks), Caller.user("main")
+    for title in ("Done", "Dropped"):
+        console.run(["task", "create", title], user)
+    console.run(["task", "block", "1", "--until", "false"], user)
+    console.run(["task", "block", "2", "--until", "false"], user)
+    gates = [check for check in checks.rows() if check.wait_target]
+    assert [check.interval for check in gates] == [GATE_MINUTES, GATE_MINUTES] and GATE_MINUTES == 10, "a gate named without --every runs every ten minutes"
+    assert console.run(["task", "complete", "1"], user).code == 0
+    assert console.run(["task", "cancel", "2", "--why", "not needed"], user).code == 0
+    assert [check for check in checks.rows() if check.wait_target] == [], "neither closed task keeps a gate running"
+
+
+def test_a_sessions_end_stops_its_background_commands_and_ends_its_watches(app, tmp_path):
+    import signal
+    import subprocess
+    from journal.events.agent.session_ended import SessionEnded
+    from journal.features.shell.listeners.session_outputs_end import SessionOutputsEnd
+    from journal.models.agent import Agent
+    from journal.models.command_output import CommandOutput
+    from journal.repositories.command_outputs import CommandOutputs
+    from journal.repositories.scope import Scope
+    from journal.support.actor import Actor
+    from journal.support.process_check import ProcessCheck
+    outputs = app.container.get(CommandOutputs)
+    folder = tmp_path / "run"
+    folder.mkdir()
+    (folder / "parts").write_text("R\n")
+    process = subprocess.Popen(["sleep", "30"], start_new_session=True)
+    (folder / "pid").write_text(str(process.pid))
+    with app.container.get(Scope).environment(1):
+        running = outputs.save(CommandOutput(environment_id=1, session="gone", folder=str(folder), moved=True, is_watched=True, watch_reader="output"), Actor.system())
+        ended = outputs.save(CommandOutput(environment_id=1, session="gone", folder=str(tmp_path / "ended"), moved=True, ended=True, is_watched=True), Actor.system())
+        other = outputs.save(CommandOutput(environment_id=1, session="alive", folder=str(tmp_path / "other"), moved=True, is_watched=True), Actor.system())
+        SessionOutputsEnd(outputs).handle(SessionEnded(agent=Agent(environment_id=1, session="gone", provider="claude"), session="gone", environment_id=1))
+        process.wait(5)
+        assert process.returncode == -signal.SIGKILL and not ProcessCheck.is_running(process.pid), "the ended session's background command is stopped"
+        assert "the session that started it ended" in (folder / "0.out").read_text()
+        assert (outputs.find(running.row_id).is_watched, outputs.find(ended.row_id).is_watched, outputs.find(other.row_id).is_watched) == (False, False, True), "its watches end, another session's stay"

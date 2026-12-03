@@ -26,7 +26,7 @@ INTERVAL_SECONDS = 1.0
 
 
 class CheckRunner:
-    """Runs one check in the project root, with its progress and its command's process group on its row while it runs, a run left marked past its time limit by a journal that stopped taken as over, and stores its result and report; the run is a row event the check carries, and what the agent is informed about a failure is the checks conduct's. A run force stopped ends its process group at once and is recorded as stopped, and the run's own thread, finding the run no longer the check's, records nothing."""
+    """Runs one check in the project root, its process started outside the write lock, with its progress and its command's process group on its row while it runs, a run left marked past its time limit by a journal that stopped taken as over, and stores its result and report; the run is a row event the check carries, and what the agent is informed about a failure is the checks conduct's. A run force stopped ends its process group at once and is recorded as stopped, and the run's own thread, finding the run no longer the check's, records nothing."""
 
     def __init__(self, config: Config, checks: Checks, time_source: TimeSource) -> None:
         self.time_source = time_source
@@ -39,13 +39,18 @@ class CheckRunner:
         return self.finished(self.checks.rewritten(check, actor, lambda current: current.started(started, process.pid)), started, actor, process, report)
 
     def start(self, check: Check, actor: Actor) -> Check:
+        current = self.checks.find(check.row_id)
+        if current.is_running(self.time_source.seconds()):
+            return current
+        started = self.time_source.seconds()
+        report = self.report_path(current)
+        process = self.launched(current, report)
         with self.checks.writing():
             current = self.checks.find(check.row_id)
             if current.is_running(self.time_source.seconds()):
+                self.ended(process.pid)
+                process.wait()
                 return current
-            started = self.time_source.seconds()
-            report = self.report_path(current)
-            process = self.launched(current, report)
             commenced = self.checks.rewritten(current, actor, lambda row: row.started(started, process.pid))
         threading.Thread(target=self.finished, args=(commenced, started, actor, process, report), name=f"check-{commenced.id}", daemon=True).start()
         return commenced

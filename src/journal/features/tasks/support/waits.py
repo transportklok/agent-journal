@@ -13,6 +13,8 @@ from journal.repositories.questions import Questions
 from journal.repositories.plans import Plans
 from journal.repositories.tasks import Tasks, WAIT_LINK
 
+# minutes between two runs of a wait's --until command when --every names none
+GATE_MINUTES = 10
 CLOSED_TARGET = "{target} is already done, so a wait on it would never end and nothing would open this again: wait on something still open, or leave it open"
 
 
@@ -27,7 +29,7 @@ class Waits:
     def arguments(parser: ArgumentParser, subject: str) -> None:
         parser.add_argument("--on", action="append", default=[], metavar="question:N|task:N|plan:N", help=f"a question, task or plan it waits on; the {subject} is open again when that is answered or closed; to wait on the user, ask a question and name it here")
         parser.add_argument("--until", default="", metavar="COMMAND", help=f"a shell command that passes once the wait is over, such as a check that a pull request is merged; run every --every minutes, it opens the {subject} when it passes")
-        parser.add_argument("--every", type=int, default=2, help="minutes between two runs of the --until command")
+        parser.add_argument("--every", type=int, default=GATE_MINUTES, help="minutes between two runs of the --until command")
 
     @staticmethod
     def refuse_unnamed(reason: str, enabled: list[str], deadline: str) -> None:
