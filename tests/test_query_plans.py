@@ -1,15 +1,20 @@
+from datetime import datetime
 from pathlib import Path
 
 from journal.app import App
 from journal.config import Config
 from journal.db.connection import Connection
 from journal.models.entry import Entry
+from journal.models.task import Task
 from journal.references import events
 from journal.repositories.entries import Entries
 from journal.repositories.environments import Environments
+from journal.repositories.links import Links
 from journal.repositories.messages import Messages
 from journal.repositories.scope import Scope
+from journal.repositories.task_logs import TaskLogs
 from journal.repositories.tasks import Tasks
+from journal.repositories.test_turns import TestTurns
 from journal.repositories.agents import Agents
 from journal.repositories.workers import Workers
 from journal.support.actor import Actor
@@ -74,3 +79,31 @@ def test_reads_of_live_agents_and_workers_use_their_index_never_a_table_scan(tmp
         steps = [step for plan in plans for step in plan]
         assert any(index in step for step in steps), f"{index} serves its read: {plans}"
         assert not [step for step in steps if step.startswith("SCAN agents") or step.startswith("SCAN sent_agents")], f"no read scans the agents or workers: {plans}"
+
+
+def test_hourly_reads_of_replies_task_logs_and_test_turns_never_scan_a_table_or_read_message_rows(tmp_path: Path):
+    app = App(Config(tmp_path, port=0))
+    messages, logs, turns = app.container.get(Messages), app.container.get(TaskLogs), app.container.get(TestTurns)
+    replies = planned_reads(app, lambda: messages.answered_ids(datetime(2026, 12, 3)))
+    assert any("COVERING INDEX messages_by_chat_author_time" in step for plan in replies for step in plan), f"the reply targets are read from the index alone, never from the message rows: {replies}"
+    reads = planned_reads(app, lambda: (logs.logs(Task(id=1, environment_id=1, title="t")), turns.waiting(), turns.running()))
+    steps = [step for plan in reads for step in plan]
+    assert any("task_logs_by_task" in step for step in steps) and any("test_turns_by_state" in step for step in steps), f"task logs and test turns are read through their index: {reads}"
+    assert not [step for step in steps if is_slow(step)], f"no read scans a table or sorts: {reads}"
+
+
+def test_links_by_either_end_workers_newest_first_and_completions_in_a_period_use_their_index(tmp_path: Path):
+    app = App(Config(tmp_path, port=0))
+    links, workers, tasks = app.container.get(Links), app.container.get(Workers), app.container.get(Tasks)
+    task = Task(id=1, environment_id=1, title="t")
+    reads = {
+        "links_by_kind_target": lambda: links.sources(task, "in_plan"),
+        "links_by_kind": lambda: links.targets(task, "in_plan"),
+        "sent_agents_by_kind": lambda: workers.newest(workers.query()),
+        "tasks_by_completion": lambda: (tasks.completed_count_since(datetime(2026, 12, 1)), tasks.recent_completions(datetime(2026, 12, 1), datetime(2026, 12, 2))),
+    }
+    for index, read in reads.items():
+        plans = planned_reads(app, read)
+        steps = [step for plan in plans for step in plan]
+        assert any(index in step for step in steps), f"{index} serves its read: {plans}"
+        assert not [step for step in steps if step.startswith("SCAN ")], f"no read scans a table: {plans}"
