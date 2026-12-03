@@ -1,9 +1,13 @@
 from argparse import Namespace
 
 from journal.console.command import Command
+from journal.features.updates.support.hosted_follow import HostedFollow
 from journal.features.updates.support.updater import Updater
 from journal.repositories.release_messages import ReleaseMessages
 from journal.support.caller import Caller
+
+# when a journal a supervisor runs restarts on an update it asked for
+SUPERVISED_RESTART = "the journal restarts on it once the install is done, within a few minutes"
 
 
 class UpdateCommand(Command):
@@ -12,8 +16,8 @@ class UpdateCommand(Command):
     noun = "update"
     default_verb = "apply"
 
-    def __init__(self, updating: Updater, messages: ReleaseMessages) -> None:
-        self.updating, self.release_messages = updating, messages
+    def __init__(self, updating: Updater, messages: ReleaseMessages, hosted: HostedFollow) -> None:
+        self.updating, self.release_messages, self.hosted = updating, messages, hosted
 
     def arguments(self, verbs) -> None:
         self.verb(verbs, "apply", "install the newest release of this major version and restart the journal on it")
@@ -28,9 +32,9 @@ class UpdateCommand(Command):
 
     def apply(self, args: Namespace, caller: Caller) -> int:
         self.updating.read()
-        target = self.updating.target()
+        running, target = self.updating.label(), self.updating.target()
         self.updating.update_immediately(caller.actor)
-        print(f"updating from {self.updating.label()} to {target.label}: the journal restarts on it once the install is done, within a few minutes")
+        print(f"updating from {running} to {target.label}: {self.hosted.restart_line(running) if self.hosted.is_on() else SUPERVISED_RESTART}")
         return 0
 
     def install(self, args: Namespace, caller: Caller) -> int:
