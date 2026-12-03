@@ -1,0 +1,134 @@
+// Joins one Meet with upstream's MeetBot, says the test sentence through the virtual microphone, records what the meeting
+// says, and writes the states it passed and what it heard to OUT_DIR.
+import fs from 'node:fs/promises';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { promisify } from 'node:util';
+import { MeetBot } from '../src/bot/MeetBot.js';
+import { pagePhase, StateLog } from './phase.mjs';
+import { wavLevels, loudestBetween, secondsAbove } from './levels.mjs';
+
+const run = promisify(execFile);
+const SPEECH_DB = -45;
+
+/** MeetBot with a look at the page and a way to leave the call. */
+class JournalVoiceBot extends MeetBot {
+  /** What the page shows now. */
+  async look(): Promise<{ text: string; inCall: boolean; closed: boolean }> {
+    if (!this.page || this.page.isClosed()) return { text: '', inCall: false, closed: true };
+    const text = await this.page.locator('body').innerText({ timeout: 5000 }).catch(() => '');
+    const inCall = await this.page.getByRole('button', { name: /leave call/i }).first().isVisible().catch(() => false);
+    return { text, inCall, closed: false };
+  }
+
+  /** A screenshot of the page, when there is one. */
+  async screenshot(path: string): Promise<void> {
+    if (this.page && !this.page.isClosed()) await this.page.screenshot({ path }).catch(() => {});
+  }
+
+  /** Clicks Leave call. */
+  async leave(): Promise<void> {
+    await this.page?.getByRole('button', { name: /leave call/i }).first().click({ timeout: 5000 }).catch(() => {});
+  }
+}
+
+const out = process.env.OUT_DIR ?? '/out';
+const meetingUrl = process.env.MEET_URL ?? '';
+if (!/^https:\/\/meet\.google\.com\/[a-z0-9-]+/.test(meetingUrl)) {
+  console.error('MEET_URL must be a https://meet.google.com/... link');
+  process.exit(2);
+}
+const maxSeconds = Number(process.env.MAX_SECONDS ?? '600');
+const sayTimes = Number(process.env.SAY_TIMES ?? '3');
+const sayGapSeconds = Number(process.env.SAY_GAP_SECONDS ?? '20');
+const sentence = process.env.TEST_SENTENCE ?? 'This is Journal Voice. If you can hear this sentence, the bot can speak in this meeting.';
+const sentenceWav = `${out}/sentence.wav`;
+const heardWav = `${out}/heard.wav`;
+
+await fs.mkdir(out, { recursive: true });
+await run('espeak-ng', ['-v', 'en-us', '-s', '150', '-w', sentenceWav, sentence]);
+
+const bot = new JournalVoiceBot({
+  id: 'journal-voice',
+  displayName: process.env.BOT_DISPLAY_NAME ?? 'Journal Voice',
+  meetingUrl,
+  status: 'created',
+});
+const states = new StateLog();
+const spoke: { from: number; to: number }[] = [];
+let recorder: ChildProcess | undefined;
+let recordingStartedAt = 0;
+let nextSayAt = 0;
+const deadline = Date.now() + maxSeconds * 1000;
+
+/** Records each state the phase moves the bot into: a line on stdout, a line in states.jsonl and a screenshot. */
+async function observe(phase: string): Promise<void> {
+  const at = new Date();
+  for (const state of states.observe(phase, at)) {
+    const line = JSON.stringify({ state, at: at.toISOString(), meeting: meetingUrl });
+    console.log(line);
+    await fs.appendFile(`${out}/states.jsonl`, `${line}\n`);
+    await bot.screenshot(`${out}/state-${state}.png`);
+  }
+}
+
+/** Says the test sentence into the bot's microphone and keeps when, in seconds of the recording. */
+async function say(): Promise<void> {
+  const from = (Date.now() - recordingStartedAt) / 1000;
+  await run('paplay', ['--device=voice_out', sentenceWav]);
+  spoke.push({ from, to: (Date.now() - recordingStartedAt) / 1000 });
+}
+
+await bot.join({ camera: false, microphone: true });
+console.log(JSON.stringify({ upstream_status: bot.record.status, error: bot.record.error ?? null }));
+
+while (bot.record.status !== 'failed' && !states.has('ended')) {
+  await observe(pagePhase(await bot.look()));
+  if (states.has('joined') && !recorder) {
+    recorder = spawn('parecord', ['--device=meet_in.monitor', '--file-format=wav', heardWav], { stdio: 'inherit' });
+    recordingStartedAt = Date.now();
+    nextSayAt = Date.now() + 3000;
+    await bot.ensureMicrophoneEnabled().catch(() => {});
+  }
+  if (recorder && spoke.length < sayTimes && Date.now() >= nextSayAt) {
+    await say();
+    nextSayAt = Date.now() + sayGapSeconds * 1000;
+  }
+  if (Date.now() >= deadline) {
+    await bot.leave();
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await observe(pagePhase(await bot.look()));
+    if (!states.has('ended')) {
+      await bot.close();
+      await observe('closed');
+    }
+  }
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+}
+
+if (recorder && recorder.exitCode === null) {
+  recorder.kill('SIGINT');
+  await new Promise((resolve) => recorder!.once('exit', resolve));
+}
+await bot.close();
+await fs.cp('tmp/artifacts', `${out}/upstream-artifacts`, { recursive: true }).catch(() => {});
+
+const levels = recorder ? wavLevels(await fs.readFile(heardWav)) : [];
+const loudestDuringOwnSpeech = Math.max(-120, ...spoke.map((s) => loudestBetween(levels, s.from, s.to)));
+const report = {
+  meeting: meetingUrl,
+  upstream: { status: bot.record.status, error: bot.record.error ?? null, logs: bot.getLogs().slice(-30) },
+  states: states.entries,
+  sentence,
+  spoke,
+  heard: {
+    seconds_recorded: levels.length ? levels[levels.length - 1].until : 0,
+    seconds_of_speech: secondsAbove(levels, SPEECH_DB),
+    loudest_db: Math.max(-120, ...levels.map((level) => level.db)),
+    loudest_during_own_speech_db: loudestDuringOwnSpeech,
+    speech_threshold_db: SPEECH_DB,
+  },
+  bot_heard_itself: loudestDuringOwnSpeech > SPEECH_DB,
+};
+await fs.writeFile(`${out}/report.json`, `${JSON.stringify(report, null, 2)}\n`);
+console.log(JSON.stringify({ report: `${out}/report.json`, states: states.entries.map((e) => e.state) }));
+process.exit(states.has('joined') && states.has('ended') ? 0 : 1);

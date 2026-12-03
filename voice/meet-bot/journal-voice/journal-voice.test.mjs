@@ -1,0 +1,55 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { pagePhase, StateLog } from './phase.mjs';
+import { wavLevels, loudestBetween, secondsAbove, toneWav, FLOOR_DB } from './levels.mjs';
+
+const look = (text, inCall = false, closed = false) => ({ text, inCall, closed });
+
+test('the Meet page is read as lobby, in-call, denied, ended or closed', () => {
+  assert.equal(pagePhase(look('Asking to join...')), 'lobby');
+  assert.equal(pagePhase(look('Please wait until a meeting host brings you into the call', true)), 'in-call');
+  assert.equal(pagePhase(look("You can't join this call. Someone in the call denied your request")), 'denied');
+  assert.equal(pagePhase(look('You left the meeting. Rejoin. Return to home screen')), 'ended');
+  assert.equal(pagePhase(look("You've been removed from the meeting", true)), 'ended');
+  assert.equal(pagePhase(look('', false, true)), 'closed');
+  assert.equal(pagePhase(look('Getting ready...')), 'unknown');
+});
+
+test('a guest passes lobby, admitted, joined and ended, each once', () => {
+  const states = new StateLog();
+  const seen = ['unknown', 'lobby', 'lobby', 'in-call', 'in-call', 'ended', 'in-call'].flatMap((p) => states.observe(p));
+  assert.deepEqual(seen, ['lobby', 'admitted', 'joined', 'ended']);
+  assert.deepEqual(states.entries.map((e) => e.state), seen);
+});
+
+test('a bot let straight in is joined without lobby or admitted', () => {
+  const states = new StateLog();
+  const seen = ['in-call', 'closed'].flatMap((p) => states.observe(p));
+  assert.deepEqual(seen, ['joined', 'ended']);
+});
+
+test('a guest nobody lets in is denied and ended, never joined', () => {
+  const states = new StateLog();
+  const seen = ['lobby', 'denied'].flatMap((p) => states.observe(p));
+  assert.deepEqual(seen, ['lobby', 'denied', 'ended']);
+  assert.equal(states.has('joined'), false);
+});
+
+test('a tone is loud, silence is the floor, and windows place it in time', () => {
+  const tone = wavLevels(toneWav(1, 440, 8000, 0.5));
+  assert.equal(tone.length, 2);
+  assert.ok(Math.abs(tone[0].db - 20 * Math.log10(0.5 / Math.SQRT2)) < 0.2);
+  const silent = wavLevels(toneWav(1, 440, 8000, 0));
+  assert.ok(silent.every((level) => level.db === FLOOR_DB));
+  const levels = [{ seconds: 0, until: 0.5, db: -90 }, { seconds: 0.5, until: 1, db: -20 }, { seconds: 1, until: 1.5, db: -95 }];
+  assert.equal(loudestBetween(levels, 0, 0.4), -90);
+  assert.equal(loudestBetween(levels, 0.4, 0.6), -20);
+  assert.equal(loudestBetween(levels, 3, 4), FLOOR_DB);
+  assert.equal(secondsAbove(levels, -45), 0.5);
+});
+
+test('a recording cut off before its header was finished is read to its end', () => {
+  const wav = toneWav(0.5, 440, 8000);
+  wav.writeUInt32LE(0x7fffffff, 40);
+  assert.equal(wavLevels(wav).length, 1);
+});
