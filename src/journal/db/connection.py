@@ -13,6 +13,7 @@ from journal.db.row_cache import RowCache
 from journal.support.masks import Masks
 from journal.support.large_reads import LargeReads
 from journal.support.query_times import QueryTimes
+from journal.support.slow_transactions import SlowTransactions
 from journal.support.stage_times import StageTimes
 
 # the table a read takes its rows from, the first one the query builder's text names
@@ -33,6 +34,7 @@ class Connection:
         self._open: list[sqlite3.Connection] = []
         self._free: list[sqlite3.Connection] = []
         self.cache = RowCache()
+        self.slow = SlowTransactions(path.parent / "runtime")
 
     def release(self) -> None:
         local = getattr(self._threads, "connection", None)
@@ -133,8 +135,10 @@ class Connection:
             with self._writing:
                 yield self
             return
+        asked = time.perf_counter()
         with self.stages.timed("write lock wait"):
             self._writing.acquire()
+        held = time.perf_counter()
         try:
             local.execute("BEGIN IMMEDIATE")
             self._threads.committed, self._threads.written, self._threads.rewritten = [], set(), []
@@ -154,6 +158,7 @@ class Connection:
                 self.cache.stored(tables, key, rows, tuple(version + (table in changed_tables) for table, version in zip(tables, versions)))
         finally:
             self._writing.release()
+            self.slow.held(held - asked, time.perf_counter() - held)
         for work in self._threads.__dict__.pop("committed", []):
             work()
 
