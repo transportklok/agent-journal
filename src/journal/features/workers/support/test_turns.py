@@ -13,6 +13,7 @@ from journal.features.shell.support.shell_runner import EXIT, RESTART_HOLD, Shel
 from journal.features.workers.support.restart_hold import RestartHold
 from journal.features.workers.support.test_run_result import TestRunResult
 from journal.features.workers.support.worker_branch import WorkerBranch
+from journal.features.workers.support.memory_room import MemoryRoom
 from journal.features.workers.workers_options import WorkersOptions
 from journal.models.test_turn import TestTurn
 from journal.support.foreground_option import FOREGROUND_OPTION
@@ -286,7 +287,7 @@ class TestTurns:
         raise Rejection(f"this project has no test command: set {WorkersOptions.TEST_COMMAND.key}")
 
     def budget(self) -> int:
-        return self.settings.integer(WorkersOptions.TEST_RUNS)
+        return MemoryRoom.read(self.settings.integer(WorkersOptions.MEMORY_FLOOR)).test_runs(self.settings.integer(WorkersOptions.TEST_RUNS))
 
     def limit_seconds(self) -> float:
         return self.settings.decimal(WorkersOptions.TEST_RUN_MINUTES) * 60

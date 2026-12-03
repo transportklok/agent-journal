@@ -12,6 +12,7 @@ from journal.features.workers.support.worker_reports import WorkerReports
 from journal.features.workers.support.worker_runner import WorkerRunner
 from journal.models.worker import Worker
 from journal.providers.providers import Providers
+from journal.features.workers.support.memory_room import MemoryRoom
 from journal.support.rejection import Rejection
 from journal.features.workers.support.merge_steps import MergeSteps
 from journal.features.workers.support.worker_rebase import WorkerRebase
@@ -147,6 +148,9 @@ class WorkerCommand(Command):
     def dispatch(self, args: Namespace, caller: Caller) -> int:
         self.sending.worker_profile(args.profile)
         output = self.workers.running_workers() if self.settings.option(WorkersOptions.NEXT_AT_CLOCK_OUT) else self.workers.busy_workers()
+        room = MemoryRoom.read(self.settings.integer(WorkersOptions.MEMORY_FLOOR))
+        if room.is_short():
+            raise Rejection(room.refusal())
         maximum = self.settings.integer(WorkersOptions.WORKER_LIMIT)
         if maximum and len(output) >= maximum:
             waiting = self.workers.checkable_workers()
