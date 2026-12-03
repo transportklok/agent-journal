@@ -23,6 +23,7 @@ INDEXES = (
     Index("environments_key", "environments", "key", unique=True),
     Index("links_by_kind", "links", "link_type, source"),
     Index("links_by_kind_id", "links", "link_type, id"),
+    Index("links_by_kind_target", "links", "link_type, target"),
     Index("links_by_source", "links", "source"),
     Index("links_by_target", "links", "target"),
     Index("messages_by_chat", "messages", "environment_id, thread, id"),
@@ -40,6 +41,7 @@ INDEXES = (
     Index("messages_by_writer", "messages", "environment_id, creator"),
     Index("messages_unread", "messages", "environment_id, thread, author, read_at"),
     Index("outputs_by_chain", "command_outputs", "chain, id"),
+    Index("sent_agents_by_kind", "sent_agents", "helper_type, id"),
     Index("sent_agents_by_state", "sent_agents", "helper_type, state, id"),
     Index("sent_agents_by_update", "sent_agents", "helper_type, updated_at"),
     Index("sent_agents_by_session", "sent_agents", "session"),
@@ -47,6 +49,7 @@ INDEXES = (
     Index("reactions_by_environment", "reactions", "environment_id, id"),
     Index("statistics_by_key", "statistics", "key"),
     Index("task_logs_by_task", "task_logs", "task_id, id"),
+    Index("tasks_by_completion", "tasks", "environment_id, state, completed_at"),
     Index("tasks_by_state", "tasks", "environment_id, state, id"),
     Index("test_turns_by_state", "test_turns", "state, id"),
 )

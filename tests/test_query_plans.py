@@ -9,6 +9,7 @@ from journal.models.task import Task
 from journal.references import events
 from journal.repositories.entries import Entries
 from journal.repositories.environments import Environments
+from journal.repositories.links import Links
 from journal.repositories.messages import Messages
 from journal.repositories.scope import Scope
 from journal.repositories.task_logs import TaskLogs
@@ -89,3 +90,20 @@ def test_hourly_reads_of_replies_task_logs_and_test_turns_never_scan_a_table_or_
     steps = [step for plan in reads for step in plan]
     assert any("task_logs_by_task" in step for step in steps) and any("test_turns_by_state" in step for step in steps), f"task logs and test turns are read through their index: {reads}"
     assert not [step for step in steps if is_slow(step)], f"no read scans a table or sorts: {reads}"
+
+
+def test_links_by_either_end_workers_newest_first_and_completions_in_a_period_use_their_index(tmp_path: Path):
+    app = App(Config(tmp_path, port=0))
+    links, workers, tasks = app.container.get(Links), app.container.get(Workers), app.container.get(Tasks)
+    task = Task(id=1, environment_id=1, title="t")
+    reads = {
+        "links_by_kind_target": lambda: links.sources(task, "in_plan"),
+        "links_by_kind": lambda: links.targets(task, "in_plan"),
+        "sent_agents_by_kind": lambda: workers.newest(workers.query()),
+        "tasks_by_completion": lambda: (tasks.completed_count_since(datetime(2026, 12, 1)), tasks.recent_completions(datetime(2026, 12, 1), datetime(2026, 12, 2))),
+    }
+    for index, read in reads.items():
+        plans = planned_reads(app, read)
+        steps = [step for plan in plans for step in plan]
+        assert any(index in step for step in steps), f"{index} serves its read: {plans}"
+        assert not [step for step in steps if step.startswith("SCAN ")], f"no read scans a table: {plans}"
