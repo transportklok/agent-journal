@@ -56,6 +56,10 @@ from urllib.request import Request as HttpRequest, urlopen
 from tests.stories.builder.step_result import StepResult
 from journal.http.support.project_check import PROJECT_HEADER
 from journal.models.template import Template
+from journal.features.updates.support.hosted_follow import HostedFollow
+from journal.features.updates.support.updater import Updater
+from tests.stories.builder.published_release import PublishedRelease
+from tests.stories.builder.recorded_installs import RecordedInstalls
 
 # the longest a story waits on one git command of its own setup
 GIT_TIMEOUT_SECONDS = 30
@@ -625,6 +629,24 @@ class AgentSteps:
 
     def plugin_source(self) -> str:
         return f"file://{self.app.config.root / PLUGIN_SOURCE_FOLDER}"
+
+    def a_newer_journal_release_is_out(self) -> StepResult:
+        updating = self.app.container.get(Updater)
+        with updating._working:
+            updating.source, updating.installer = PublishedRelease(), RecordedInstalls()
+        return self.observed("a newer release of the journal is published", None, None)
+
+    def the_journal_is_hosted_in_a_container(self) -> StepResult:
+        hosted = self.app.container.get(HostedFollow)
+        hosted.script = self.app.config.home / "runtime" / hosted.script.name
+        hosted.script.parent.mkdir(parents=True, exist_ok=True)
+        hosted.script.write_text("")
+        return self.observed("the journal runs in the hosted container, with journal-follow.py beside it", None, None)
+
+    def the_journal_runs_outside_a_container(self) -> StepResult:
+        hosted = self.app.container.get(HostedFollow)
+        hosted.script = self.app.config.home / "runtime" / "no-container" / hosted.script.name
+        return self.observed("the journal runs outside a container, under its supervisor", None, None)
 
     def user_restarts_the_journal(self) -> StepResult:
         with self.app.container.get(Scope).environment(1):
