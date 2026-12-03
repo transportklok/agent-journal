@@ -18,7 +18,7 @@ class ProcessTree:
 
     @classmethod
     def read(cls) -> "ProcessTree":
-        listed = subprocess.run(LIST_COMMAND, capture_output=True, text=True, timeout=LIST_SECONDS)
+        listed = subprocess.run(LIST_COMMAND, capture_output=True, text=True, errors="replace", timeout=LIST_SECONDS)
         return cls.parsed(listed.stdout)
 
     @classmethod

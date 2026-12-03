@@ -25,7 +25,7 @@ class OutputShow:
         text = path.read_text(errors="replace")
         cut = self.folder.cut_command(i)
         if cut and name == "out":
-            shortened = subprocess.run(["sh", "-c", cut], input=text, capture_output=True, text=True).stdout
+            shortened = subprocess.run(["sh", "-c", cut], input=text, capture_output=True, text=True, errors="replace").stdout
             shown = shortened if len(shortened) <= self.cap.characters else shortened[-self.cap.characters:]
             return f"{shown.rstrip(chr(10))}\n{self.naming_line(i, text)}"
         if self.cap.is_whole() or len(text) <= self.cap.characters:

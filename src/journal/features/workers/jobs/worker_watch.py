@@ -20,10 +20,13 @@ TAIL_BYTES = 65536
 # a run whose output last moved longer ago than this before the boot was not cut off by this restart: its process had been gone
 # already, and its work, if any, is long stale, so it is closed as before and never started again
 REVIVE_WINDOW_SECONDS = 30 * 60
+# a restart starts the workers it cut off a few at a time, so their agents do not all load the machine at once
+RESUME_BATCH = 3
+RESUME_PACE_SECONDS = 20.0
 
 
 class WorkerWatch(Job):
-    """Every two seconds, each worker the journal found still out at boot is checked: one whose process has ended has its report filed from its files, one past its time limit is stopped, and one whose session has not begun within the start minutes is stopped and launched again as the runner launches a stalled start, so a restart never loses a worker. A worker whose run the restart cut off, its process gone with no end in its output and its output still moving in the half hour before the boot, is started again in its own session at the first look, so a restart never stops the work either; one whose process had been gone longer is only closed. A worker whose clock-out went on in the journal by itself when the restart came is started again in its own session and told to clock out again."""
+    """Every two seconds, each worker the journal found still out at boot is checked: one whose process has ended has its report filed from its files, one past its time limit is stopped, and one whose session has not begun within the start minutes is stopped and launched again as the runner launches a stalled start, so a restart never loses a worker. A worker whose run the restart cut off, its process gone with no end in its output and its output still moving in the half hour before the boot, is started again in its own session at the first look, so a restart never stops the work either; one whose process had been gone longer is only closed. A worker whose clock-out went on in the journal by itself when the restart came is started again in its own session and told to clock out again. The workers a restart cut off are started again RESUME_BATCH at a time, one batch every RESUME_PACE_SECONDS."""
 
     interval_seconds = 2.0
 
@@ -31,6 +34,7 @@ class WorkerWatch(Job):
         self.runner, self.scope, self.actions = runner, scope, actions
         self.watched: list[Worker] = []
         self.cut_off: set[int] = set()
+        self.next_resume_at = 0.0
 
     def add(self, worker: Worker) -> None:
         self.watched.append(worker)
@@ -58,9 +62,14 @@ class WorkerWatch(Job):
         return False
 
     def tick(self, time: float) -> None:
+        resumed, paced = 0, time < self.next_resume_at
         for worker in list(self.watched):
             with self.scope.environment(worker.environment_id):
                 if worker.id in self.cut_off:
+                    if resumed >= RESUME_BATCH or paced:
+                        continue
+                    resumed += 1
+                    self.next_resume_at = time + RESUME_PACE_SECONDS
                     self.watched.remove(worker)
                     self.cut_off.discard(worker.id)
                     with self.runner.lock(worker.id):

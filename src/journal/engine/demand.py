@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 from journal.engine.nudge import Nudge
@@ -21,4 +21,4 @@ class Demand:
     block_scope: Callable[[ToolStarting], bool]
     silence: Callable[[Settings], Timeout] | None = None
     deadline: Callable[[Settings], float] | None = None
-    journal_exemption: Callable[[ToolStarting], bool] = lambda event: True
+    journal_exemption: Callable[[ToolStarting], bool] = field(default_factory=lambda: lambda event: True)

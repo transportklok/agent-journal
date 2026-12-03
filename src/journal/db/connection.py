@@ -18,9 +18,12 @@ from journal.support.stage_times import StageTimes
 # the table a read takes its rows from, the first one the query builder's text names
 READ_TABLE = re.compile(r"^SELECT\b.*?\bFROM\s+(\w+)", re.DOTALL)
 
+# the WAL file is cut back to this size once a checkpoint has emptied it
+WAL_SIZE_LIMIT_BYTES = 64 * 1024 * 1024
+
 
 class Connection:
-    """The one place SQL is executed, a secret value masked out of every text it writes. Each thread reads on a sqlite connection leased from a pool, returned with release() or, by any thread that never says so, once the thread is gone, so no thread that ends leaves one open; writes take the one lock, so the threaded server never contends. Reads of rows may be answered from the row cache, which every write and every commit of a table moves on, and a rolled-back transaction clears. While a thread lists one table, a read of another table's rows raises, save one made unlisted: a count, or the environment a request names."""
+    """The one place SQL is executed, a secret value masked out of every text it writes. Each thread reads on a sqlite connection leased from a pool, returned with release() or, by any thread that never says so, once the thread is gone, so no thread that ends leaves one open; writes take the one lock, so the threaded server never contends. Reads of rows may be answered from the row cache, which every write and every commit of a table moves on, and a rolled-back transaction clears. No commit checkpoints the log: its fsync waits on the disk and, taken inside a write, held every other writer; the checkpoint is its own call, made by a job. While a thread lists one table, a read of another table's rows raises, save one made unlisted: a count, or the environment a request names."""
 
     def __init__(self, path: Path, masks: Masks, stages: StageTimes, queries: QueryTimes, large_reads: LargeReads) -> None:
         self.path, self.masks, self.stages, self.queries, self.large_reads = path, masks, stages, queries, large_reads
@@ -165,6 +168,9 @@ class Connection:
         self._local().backup(copy)
         copy.close()
 
+    def checkpoint(self) -> None:
+        self._local().execute("PRAGMA wal_checkpoint(PASSIVE)")
+
     def close(self) -> None:
         for open_ in self._open:
             open_.close()
@@ -188,5 +194,7 @@ class Connection:
             local.execute("PRAGMA synchronous=NORMAL")
             local.execute("PRAGMA foreign_keys=ON")
             local.execute("PRAGMA busy_timeout=5000")
+            local.execute("PRAGMA wal_autocheckpoint=0")
+            local.execute(f"PRAGMA journal_size_limit={WAL_SIZE_LIMIT_BYTES}")
             self._open.append(local)
             return local

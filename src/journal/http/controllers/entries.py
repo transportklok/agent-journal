@@ -44,8 +44,7 @@ class EntryController:
             yield b": open\n\n"
             newest_id, silence_seconds = (min(int(start_id), journal_newest) if start_id else journal_newest), 0.0
             while True:
-                time.sleep(0.5)
-                silence_seconds += 0.5
+                seen = self.entries.version()
                 for entry in read(lambda: self.entries.recent_shown(newest_id, AGENT_EVENT_KINDS)):
                     newest_id = entry.id
                     silence_seconds = 0.0
@@ -53,6 +52,9 @@ class EntryController:
                 if silence_seconds >= HEARTBEAT_SECONDS:
                     silence_seconds = 0.0
                     yield b"event: beat\ndata: keep\n\n"
+                waited_from = time.monotonic()
+                self.entries.version_after(seen, HEARTBEAT_SECONDS - silence_seconds)
+                silence_seconds += time.monotonic() - waited_from
         return StreamResponse("text/event-stream", events())
 
     @staticmethod
