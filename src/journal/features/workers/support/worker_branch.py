@@ -570,7 +570,7 @@ class WorkerBranch:
         if not self.removed_root.is_dir():
             return
         for folder in self.removed_root.iterdir():
-            shutil.rmtree(folder, onexc=opened_and_removed)
+            idly_removed(folder)
 
     def pruned(self, branch: str, checkouts: list[Path]) -> None:
         for checkout in checkouts:
@@ -599,6 +599,19 @@ class WorkerBranch:
     def leftover(self, worker: Worker) -> str:
         files = self.remaining(worker)
         return f"it left {len(files)} uncommitted files or unpushed commits in its worktree {self.folder(worker)}: {', '.join(files[:10])}" if files else ""
+
+
+# a removal in its own process at the lowest CPU and disk priority, opening folders closed to their owner first: Python's
+# rmtree of a 110 GB worktree in the server held its interpreter and the disk, and the viewer learnt of new chat lines six
+# minutes late (3 Dec 23:00 UTC)
+IDLE_REMOVAL = ["nice", "-n", "19", "ionice", "-c", "3", "sh", "-c", 'chmod -R u+rwX "$1" 2>/dev/null; rm -rf "$1"', "removal"]
+
+
+def idly_removed(folder: Path) -> None:
+    """Removes the folder in a process of its own at idle priority, and in the server only what that process left."""
+    subprocess.run([*IDLE_REMOVAL, str(folder)], capture_output=True)
+    if folder.exists():
+        shutil.rmtree(folder, onexc=opened_and_removed)
 
 
 def opened_and_removed(function, path: str, failure: BaseException) -> None:
