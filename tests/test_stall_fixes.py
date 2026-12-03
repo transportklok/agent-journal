@@ -82,3 +82,32 @@ def test_no_commit_checkpoints_the_log_and_the_job_moves_it_into_the_database(co
     assert log.stat().st_size > 4 * 1024 * 1024, "the log has grown past what an automatic checkpoint would have taken"
     WalCheckpoint(connection).tick(0.0)
     assert connection.one("PRAGMA wal_checkpoint(PASSIVE)")[2] == connection.one("PRAGMA wal_checkpoint(PASSIVE)")[1], "every frame of the log is in the database"
+
+
+def test_an_ended_output_stops_its_reader_until_its_row_changes_and_a_running_one_is_read_every_second(tmp_path):
+    from contextlib import nullcontext
+    from dataclasses import replace
+    from datetime import datetime, timezone
+    from journal.features.shell.jobs.watch_refresh import WatchRefresh
+    from journal.features.shell.support.output_view import OutputView
+    from journal.models.command_output import CommandOutput
+    stamp = datetime(2026, 12, 3, 20, 0, tzinfo=timezone.utc)
+    running = CommandOutput(id=1, environment_id=1, folder=str(tmp_path / "running"), moved=True, is_watched=True, watch_reader="output", created_at=stamp, updated_at=stamp)
+    ended = CommandOutput(id=2, environment_id=1, folder=str(tmp_path / "ended"), moved=True, ended=True, is_watched=True, watch_reader="output", created_at=stamp, updated_at=stamp)
+    carded, read = [running, ended], []
+
+    def view(output):
+        read.append(output.row_id)
+        return OutputView.unmeasured(output.row_id, (), "")
+    refresh = WatchRefresh(SimpleNamespace(all_carded=lambda: list(carded)), SimpleNamespace(view=view), SimpleNamespace(card_view=lambda output: OutputView.unmeasured(output.row_id, (), "")),
+                           SimpleNamespace(announce=lambda moment: None), SimpleNamespace(environment=lambda _: nullcontext()),
+                           SimpleNamespace(seen=lambda *_: None, is_long_complete=lambda *_: False), None, SimpleNamespace(sampled=lambda *_: None), None)
+    for second in range(3):
+        refresh.tick(float(second))
+    assert read == [1, 2, 1, 1], "the ended output is read once for its last card, the running one every second"
+    carded[1] = replace(ended, updated_at=datetime(2026, 12, 3, 20, 1, tzinfo=timezone.utc))
+    refresh.tick(3.0)
+    assert read[-2:] == [1, 2], "a change to the ended output's row, a new reader, reads it once more"
+    carded.pop()
+    refresh.tick(4.0)
+    assert refresh.settled == set(), "an output no longer carded is forgotten"
