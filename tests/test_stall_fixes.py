@@ -50,3 +50,35 @@ def test_a_restart_starts_the_cut_off_workers_a_few_at_a_time():
     watch.tick(1000.0 + RESUME_PACE_SECONDS)
     watch.tick(1000.0 + 2 * RESUME_PACE_SECONDS)
     assert started == list(range(1, 8)) and not watch.watched, "every worker is started in the end, in order"
+
+
+def test_a_cut_that_splits_a_character_does_not_fail_the_shown_output(tmp_path):
+    from journal.features.shell.support.cap import FULL, Cap
+    from journal.features.shell.support.output_files import OutputFiles
+    from journal.features.shell.support.output_show import OutputShow
+    (tmp_path / "0.out").write_text("ééé\nabc\n")
+    (tmp_path / "0.cut").write_text("cut -b1-3")
+    (tmp_path / "parts").write_text("0\n")
+    shown = OutputShow(OutputFiles(tmp_path), Cap(FULL, 1000)).shown(0, "out")
+    assert shown.startswith("é\ufffd\nabc"), shown
+
+
+def test_a_process_list_with_a_cut_character_is_read(monkeypatch):
+    import subprocess
+    from journal.features.shell.support.process_tree import ProcessTree
+    real = subprocess.run
+    monkeypatch.setattr(subprocess, "run", lambda command, **options: real(["sh", "-c", "printf '1 0 caf\\303\\n2 1 ok\\n'"], **options))
+    assert [row.pid for row in ProcessTree.read().rows] == [1, 2]
+
+
+def test_no_commit_checkpoints_the_log_and_the_job_moves_it_into_the_database(connection, tmp_path):
+    from journal.features.health.jobs.wal_checkpoint import WalCheckpoint
+    assert connection.one("PRAGMA wal_autocheckpoint")[0] == 0, "a commit never waits on the disk for a checkpoint"
+    connection.execute("CREATE TABLE filler (text TEXT)")
+    for _ in range(40):
+        with connection.transaction():
+            connection.execute("INSERT INTO filler VALUES (?)", ("x" * 200000,))
+    log = tmp_path / "journal.db-wal"
+    assert log.stat().st_size > 4 * 1024 * 1024, "the log has grown past what an automatic checkpoint would have taken"
+    WalCheckpoint(connection).tick(0.0)
+    assert connection.one("PRAGMA wal_checkpoint(PASSIVE)")[2] == connection.one("PRAGMA wal_checkpoint(PASSIVE)")[1], "every frame of the log is in the database"
