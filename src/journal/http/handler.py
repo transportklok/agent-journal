@@ -36,6 +36,7 @@ class Handler(PooledHandler):
     timings: HookTimings
 
     def do_GET(self) -> None:
+        self.began = time.time()
         if urlsplit(self.path).path in UNHELD_PATHS:
             return self._answer(self._dispatched(self._unidentified_request()))
         request = self._counted_request()
@@ -44,6 +45,7 @@ class Handler(PooledHandler):
         self._answer(self._dispatched(request))
 
     def do_POST(self) -> None:
+        self.began = time.time()
         if self._is_cross_site():
             return self._answer(Response(403, {"error": "a write from another site is refused"}))
         request = self._counted_request()
@@ -90,8 +92,10 @@ class Handler(PooledHandler):
         if isinstance(answer, StreamResponse):
             return self._stream(answer)
         if isinstance(answer, FileResponse):
-            return self._file(answer)
-        self._reply(answer)
+            self._file(answer)
+        else:
+            self._reply(answer)
+        self.timings.slow(self.command, urlsplit(self.path).path, answer.status, time.time() - self.began)
 
     def log_message(self, format, *args) -> None:
         return None

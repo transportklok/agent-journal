@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable
 
 from journal.config import Config
+from journal.support.hook_timings import HookTimings
 from journal.features.plugins.support.plugin_fault import PluginFault
 from journal.features.plugins.support.window_missed import WindowMissed
 from journal.features.plugins.support.plugin_folders import PluginFolders
@@ -28,10 +29,14 @@ SOCKET_FAILURES = (ConnectionRefusedError, FileNotFoundError, BrokenPipeError, C
 class PluginRunner:
     """Runs a plugin's program for one event: the line on its input, in its own folder and process group, with a clean environment that names the journal and the plugin and has the user's login shell's PATH, and at most the time it is given, each line it prints that holds a status reported as it comes; a plugin with a service is asked on its socket first, and its program answers when the socket is gone or drops the connection, the supervisor starting the service again by its restart rule."""
 
-    def __init__(self, config: Config, folders: PluginFolders, tokens: PluginTokens, protocol: Protocol, settings: PluginSettings, login_path: LoginPath) -> None:
-        self.config, self.folders, self.tokens, self.protocol, self.settings, self.login_path = config, folders, tokens, protocol, settings, login_path
+    def __init__(self, config: Config, folders: PluginFolders, tokens: PluginTokens, protocol: Protocol, settings: PluginSettings, login_path: LoginPath, timings: HookTimings) -> None:
+        self.config, self.folders, self.tokens, self.protocol, self.settings, self.login_path, self.timings = config, folders, tokens, protocol, settings, login_path, timings
 
     def ask(self, plugin: Plugin, environment: str, line: str, window: float, report: Callable[[str], None] | None = None) -> PluginAnswer:
+        with self.timings.busy(f"plugin:{plugin.name}"):
+            return self.asked(plugin, environment, line, window, report)
+
+    def asked(self, plugin: Plugin, environment: str, line: str, window: float, report: Callable[[str], None] | None = None) -> PluginAnswer:
         subscribed = self.folders.socket(plugin, environment)
         if any(s.answers for s in plugin.manifest.services) and subscribed.is_socket():
             try:

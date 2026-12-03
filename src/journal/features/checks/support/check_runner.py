@@ -18,6 +18,7 @@ from journal.support.check_progress import CheckProgress
 from journal.support.check_report import CheckReport
 from journal.support.process_check import ProcessCheck
 from journal.repositories.checks import Checks
+from journal.support.hook_timings import HookTimings
 from journal.support.time_source import TimeSource
 
 FAULTS = {2: "it exited 2: it could not run", 126: "the command cannot be run", 127: "the command is not there"}
@@ -28,8 +29,8 @@ INTERVAL_SECONDS = 1.0
 class CheckRunner:
     """Runs one check in the project root, with its progress and its command's process group on its row while it runs, a run left marked past its time limit by a journal that stopped taken as over, and stores its result and report; the run is a row event the check carries, and what the agent is informed about a failure is the checks conduct's. A run force stopped ends its process group at once and is recorded as stopped, and the run's own thread, finding the run no longer the check's, records nothing."""
 
-    def __init__(self, config: Config, checks: Checks, time_source: TimeSource) -> None:
-        self.time_source = time_source
+    def __init__(self, config: Config, checks: Checks, time_source: TimeSource, timings: HookTimings) -> None:
+        self.time_source, self.timings = time_source, timings
         self.config, self.checks = config, checks
 
     def run(self, check: Check, actor: Actor) -> Check:
@@ -65,7 +66,8 @@ class CheckRunner:
         return report
 
     def finished(self, check: Check, started: float, actor: Actor, process: subprocess.Popen, report: Path) -> Check:
-        ended = self.executed(check, process, started, actor)
+        with self.timings.busy("check"):
+            ended = self.executed(check, process, started, actor)
         elapsed = self.time_source.seconds() - started
         with self.checks.writing():
             current = self.checks.find(check.row_id)
