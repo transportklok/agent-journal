@@ -6,10 +6,11 @@ STORED_READS_COUNT = 4000
 
 
 class RowCache:
-    """The rows of recent reads, stored by the SQL that read them and the tables it reads, so a read that comes again before any of those tables is written is answered from memory. Each table has a version that every write moves; a read stores its rows only when none of its tables moved while it ran, so a read racing a write never keeps what the write replaced. A read a write is about to change can be stored with the rows the write leaves, at the versions the write's commit leaves. The oldest reads go first past STORED_READS_COUNT."""
+    """The rows of recent reads, stored by the SQL that read them and the tables it reads, so a read that comes again before any of those tables is written is answered from memory. Each table has a version that every write moves, and a thread may wait on it to move; a read stores its rows only when none of its tables moved while it ran, so a read racing a write never keeps what the write replaced. A read a write is about to change can be stored with the rows the write leaves, at the versions the write's commit leaves. The oldest reads go first past STORED_READS_COUNT."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._moved = threading.Condition(self._lock)
         self._versions: dict[str, int] = {}
         self._reads: OrderedDict[tuple, tuple[tuple[int, ...], list]] = OrderedDict()
 
@@ -43,8 +44,16 @@ class RowCache:
     def changed(self, table: str) -> None:
         with self._lock:
             self._versions[table] = self._versions.get(table, 0) + 1
+            self._moved.notify_all()
+
+    def waited(self, table: str, version: int, seconds: float) -> int:
+        """Hold the caller until the table's version is no longer the one given, or the seconds are over, and answer the version then."""
+        with self._moved:
+            self._moved.wait_for(lambda: self._versions.get(table, 0) != version, seconds)
+            return self._versions.get(table, 0)
 
     def cleared(self) -> None:
         with self._lock:
             self._versions = {table: version + 1 for table, version in self._versions.items()}
             self._reads.clear()
+            self._moved.notify_all()
