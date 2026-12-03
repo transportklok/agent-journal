@@ -23,6 +23,7 @@ class MessagesDataReader:
 
             "unread_count": self.messages.unread_count,
             "unread": lambda: tuple(self.messages.unread_page_ids(INBOX_LINE_IDS)),
+            "unread_since": lambda: self.messages.find(facts.unread[0]).creation_time.timestamp() if facts.unread else 0.0,
             "unanswered": lambda: tuple(self.messages.unanswered_ids()),
             "unanswered_files": lambda: tuple(f"{self.config.files / 'message' / str(n)}/" for n in facts.unanswered),
             "peer_questions": lambda: tuple(PeerQuestion(m.row_id, m.data[Message.PEER]) for m in self.messages.peer_questions()),

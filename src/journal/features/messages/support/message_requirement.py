@@ -7,6 +7,7 @@ class MessageRequirement:
 
     numbers: tuple[int, ...]
     folders: tuple[str, ...] = ()
+    arrived_at: float = 0.0
 
     def listing(self) -> str:
         return ", ".join(str(n) for n in self.numbers)

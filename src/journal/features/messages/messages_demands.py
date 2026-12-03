@@ -18,6 +18,11 @@ def unread(data: FeatureData) -> MessageRequirement | None:
     return MessageRequirement(messages.unread) if messages.unread else None
 
 
+def unread_since(data: FeatureData) -> MessageRequirement | None:
+    messages = data.part(MessagesPart)
+    return MessageRequirement(messages.unread, arrived_at=messages.unread_since) if messages.unread else None
+
+
 READING_NOUNS = frozenset({"message"})
 ANSWERING_NOUNS = frozenset({"message", "ask", "stuck", "task", "plan", "search"})
 
@@ -66,7 +71,7 @@ class MessagesDemands:
     )
     READ_DUE = Demand(
         key="messages.read_due",
-        requirement=unread,
+        requirement=unread_since,
         line=lambda requirement, balance: MessagesNudges.inbox_countdown(requirement.numbers, balance),
         refusal=lambda requirement: MessagesNudges.UNREAD_TOOL_BLOCK.create(messages=", ".join(str(n) for n in requirement.numbers)),
         exemption=lambda event, requirement: False,
@@ -75,4 +80,5 @@ class MessagesDemands:
         silence=lambda settings: Timeout.tool_uses(NEVER_SPENT),
         deadline=lambda settings: settings.integer(MessagesOptions.ANSWER_DEADLINE),
         journal_exemption=reading_command,
+        arisen_at=lambda requirement: requirement.arrived_at,
     )

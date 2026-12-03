@@ -22,3 +22,5 @@ class Demand:
     silence: Callable[[Settings], Timeout] | None = None
     deadline: Callable[[Settings], float] | None = None
     journal_exemption: Callable[[ToolStarting], bool] = field(default_factory=lambda: lambda event: True)
+    # when the requirement arose, in seconds, where it arose before the agent's tool use in hand: its deadline counts from then
+    arisen_at: Callable[[object], float] | None = None
