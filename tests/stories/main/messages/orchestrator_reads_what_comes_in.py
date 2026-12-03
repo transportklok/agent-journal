@@ -36,3 +36,15 @@ def test_the_read_of_the_users_message_goes_through_the_hold(story):
     story.clock_ticks(story.setting(MessagesOptions.ANSWER_DEADLINE))
     story.agent_runs_in_the_shell(story.agents.subject, f"journal message read {message}").expect_allowed()
     story.expect_stack(story.agents.subject, Orchestrating)
+
+
+@story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+@setting(MessagesOptions.ANSWER_DEADLINE, 60)
+def test_the_hold_counts_from_the_messages_arrival_not_from_the_orchestrators_next_tool_use(story):
+    """3 Dec: the orchestrator thought for over a minute between tool uses, and the user's message waited three minutes unread."""
+    message = story.user_sends_message("where is the week 48 test list")
+    story.clock_ticks(story.setting(MessagesOptions.ANSWER_DEADLINE))
+    result = story.agent_runs_in_the_shell(story.agents.subject, "journal worker list")
+    result.expect_refused(story.agents.subject, MessagesNudges.UNREAD_TOOL_BLOCK, messages=str(message))
+    story.expect_stack(story.agents.subject, Orchestrating, DemandBlock)
+

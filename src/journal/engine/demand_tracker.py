@@ -19,8 +19,14 @@ class DemandTracker:
             tracked = self._progress.setdefault(session, {})
             for demand in demands:
                 requirement, previous = demand.requirement(data), tracked.get(demand.key)
-                start = previous.start if previous and previous.is_active() else replace(moment, tool_uses=moment.tool_uses - 1)
+                start = previous.start if previous and previous.is_active() else self.started(demand, requirement, moment)
                 tracked[demand.key] = DemandProgress(demand, requirement, start, moment) if requirement is not None else DemandProgress(demand)
+
+    @staticmethod
+    def started(demand: Demand, requirement: object | None, moment: Moment) -> Moment:
+        """A new requirement starts at the tool use before this one, and at the moment it arose where its demand says when that was."""
+        arisen = demand.arisen_at(requirement) if demand.arisen_at is not None and requirement is not None else 0.0
+        return replace(moment, tool_uses=moment.tool_uses - 1, seconds=min(arisen, moment.seconds) if arisen else moment.seconds)
 
     def progress(self, session: str) -> tuple[DemandProgress, ...]:
         with self._lock:

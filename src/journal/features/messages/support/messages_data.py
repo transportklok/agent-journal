@@ -13,3 +13,4 @@ class MessagesData:
     peer_questions: tuple[PeerQuestion, ...]
     unread_count: int = 0
     turn_replies: tuple[int, ...] = ()
+    unread_since: float = 0.0
