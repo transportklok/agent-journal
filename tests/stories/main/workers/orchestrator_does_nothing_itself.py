@@ -15,15 +15,10 @@ def test_the_orchestrators_own_shell_work_is_refused(story):
 
 
 @story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
-def test_the_orchestrators_journal_commands_pass(story):
-    story.agent_runs_in_the_shell(story.agents.subject, "journal worker list").expect_allowed()
-    story.expect_stack(story.agents.subject, Orchestrating)
-
-
-@story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
 def test_the_orchestrators_run_with_a_secret_passes_and_it_is_told_to_ask_for_helpers_on_it(story):
     """Redmar (2 Dec): only work that needs secret rights stays with the orchestrator, which does it now and asks the user to fix
     the rights so a subagent does it in the future."""
+    story.agent_runs_in_the_shell(story.agents.subject, "journal worker list").expect_allowed()
     result = story.agent_runs_in_the_shell(story.agents.subject, "journal secret run 11 --env -- psql -f organisations.sql")
     result.expect_allowed()
     result.expect_agent_told(story.agents.subject, WorkersNudges.ORCHESTRATOR_SECRET_RUN_LINE, secret="11")

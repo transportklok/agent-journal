@@ -64,3 +64,10 @@ def test_a_task_finished_while_the_skills_are_owed_leaves_them_owed_until_they_a
     result = story.agent_writes(story.agents.subject, "footer.py")
     result.expect_refused(story.agents.subject, SkillsNudges.SKILL_READ_REQUEST)
     story.expect_stack(story.agents.subject, Ready)
+
+
+@story(CompactionSkills, mode=BUILDER_MODE, subject=AgentRole.MAIN)
+def test_the_skill_tool_loads_a_skill_the_gate_owes_by_its_folders_name(story):
+    """The gate names the etiquette skill etiquette; the skill tool loads it as journal-etiquette, its folder."""
+    story.agent_uses_the_providers_tool(story.agents.subject, "Skill", skill="journal-etiquette").expect_allowed()
+    story.expect_stack(story.agents.subject, Ready, Working, ReadingOverview)

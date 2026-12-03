@@ -1,3 +1,4 @@
+from pathlib import Path
 from dataclasses import replace
 
 from journal.events.feature_data import FeatureData
@@ -30,6 +31,7 @@ from journal.features.workers.support.worker_news import WorkerNews
 from journal.support.subagent_dispatch import SubagentDispatch
 from journal.support.file_read import FileRead
 from journal.features.workers.support.round_command import RoundCommand
+from journal.features.skills.support.skill_files import HOMES, SKILL_FILE
 
 # the tools an orchestrator that does nothing itself may still use: finding a tool, loading a skill, handling the subagents it sent,
 # and publishing to the user, the Artifact tools and the Claude Docs tools, which no worker or subagent has
@@ -78,13 +80,13 @@ class OrchestratorConduct(Conduct):
 
 def own_work_check(state: BaseState, event: ToolStarting, settings: Settings) -> Transition:
     """The orchestrator only coordinates: journal commands, subagents sent in the background, publishing to the user (the
-    Artifact and Claude Docs tools, and reading the page it publishes) and its rounds' measuring commands pass, any other tool is
+    Artifact and Claude Docs tools, and reading the page it publishes), reading a skill by its file and its rounds' measuring commands pass, any other tool is
     refused; a subagent sent in the foreground goes to the background instead, since in the foreground it holds every message
     of the user's until it ends (2 Dec: ten minutes), and refusing it left the orchestrator sending none at all."""
     call = event.call
     if event.agent.is_main() and not event.subagent and settings.value(WorkersOptions.ORCHESTRATOR_HANDS_OFF) and (secret := secret_run(call)):
         return state.none(WorkersNudges.ORCHESTRATOR_SECRET_RUN_LINE.create(secret=secret))
-    if not event.agent.is_main() or event.subagent or not settings.value(WorkersOptions.ORCHESTRATOR_HANDS_OFF) or call.skill_loaded or call.tool in HANDS_FREE_TOOLS or call.tool.startswith(PUBLISHING_TOOL_PREFIXES) or is_coordinating_line(call) or is_publish_read(call):
+    if not event.agent.is_main() or event.subagent or not settings.value(WorkersOptions.ORCHESTRATOR_HANDS_OFF) or call.skill_loaded or call.tool in HANDS_FREE_TOOLS or call.tool.startswith(PUBLISHING_TOOL_PREFIXES) or is_coordinating_line(call) or is_publish_read(call) or is_skill_read(call):
         return state.none()
     if isinstance(call.operation, SubagentDispatch):
         return state.none() if call.operation.background else replace(state.none(WorkersNudges.ORCHESTRATOR_SUBAGENT_BACKGROUNDED.create()), input_changes=(("run_in_background", True),))
@@ -93,6 +95,11 @@ def own_work_check(state: BaseState, event: ToolStarting, settings: Settings) ->
 
 def is_coordinating_line(call) -> bool:
     return bool(call.parts) and all(part.is_journal or part.is_folder_change or RoundCommand(part.text).is_round_step() for part in call.parts)
+
+
+def is_skill_read(call) -> bool:
+    skill_files = [path for path in call.read_paths if Path(path).name == SKILL_FILE and any(f"{home}/" in path for home in HOMES)]
+    return bool(skill_files) and len(skill_files) == len(call.read_paths) and not call.writes and all(part.classification.is_read or part.is_folder_change for part in call.parts)
 
 
 def is_publish_read(call) -> bool:
