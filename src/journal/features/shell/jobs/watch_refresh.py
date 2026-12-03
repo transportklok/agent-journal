@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 
 from journal.engine.job import Job
@@ -22,16 +23,19 @@ COMPLETE_WAIT_SECONDS = 60
 
 
 class WatchRefresh(Job):
-    """Every second the card of each watched output and of each one still running in the background is read again from its files, whatever its agent does, so the chat shows it moving, here and in a colleague's copy, which has the card but never the output; a card whose view has not changed is left as it is, and how long its progress stood still and how long it printed nothing are noted, and a run whose progress stays complete past a minute while its command goes on is marked on its row, once, which tells the agent."""
+    """Every second the card of each watched output and of each one still running in the background is read again from its files, whatever its agent does, so the chat shows it moving, here and in a colleague's copy, which has the card but never the output; a card whose view has not changed is left as it is, and how long its progress stood still and how long it printed nothing are noted, and a run whose progress stays complete past a minute while its command goes on is marked on its row, once, which tells the agent; an ended output is read once more for its last card and then no longer, until its row changes."""
 
     interval_seconds = 1.0
 
     def __init__(self, outputs: CommandOutputs, views: OutputViews, card: OutputProcessCard, announcer: Announcer, scope: Scope, stalls: ProgressStalls, processes: RunProcesses, silences: OutputSilences, classifier: CommandClassifier) -> None:
         self.outputs, self.views, self.card, self.announcer, self.scope, self.stalls, self.processes = outputs, views, card, announcer, scope, stalls, processes
         self.silences, self.classifier = silences, classifier
+        self.settled: set[tuple[int, datetime]] = set()
 
     def tick(self, time: float) -> None:
-        carded = self.outputs.all_carded()
+        listed = self.outputs.all_carded()
+        self.settled &= {self.settled_key(output) for output in listed}
+        carded = [output for output in listed if self.settled_key(output) not in self.settled]
         shells = {output.row_id: OutputFiles(Path(output.folder)).shell_pid() for output in carded}
         tree = ProcessTree.read() if any(shells.values()) else ProcessTree([])
         for output in carded:
@@ -47,6 +51,13 @@ class WatchRefresh(Job):
                     self.silences.sampled(output.row_id, OutputFiles(Path(output.folder)).size(), output.creation_time.timestamp(), time)
                 if view != self.card.card_view(output):
                     self.announcer.announce(OutputViewChanged(environment_id=output.environment_id, output=output.row_id))
+                if output.ended:
+                    self.settled.add(self.settled_key(output))
+
+    @staticmethod
+    def settled_key(output: CommandOutput) -> tuple[int, datetime]:
+        """An ended output's files no longer change, so its card is read once per version of its row."""
+        return output.row_id, output.update_time
 
     def is_complete_unreported(self, output: CommandOutput, time: float) -> bool:
         return not output.ended and not output.is_complete_reported and self.stalls.is_long_complete(output.row_id, Timeout.seconds(COMPLETE_WAIT_SECONDS), time)
