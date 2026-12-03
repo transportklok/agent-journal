@@ -26,7 +26,7 @@ INDEXES = (
     Index("links_by_source", "links", "source"),
     Index("links_by_target", "links", "target"),
     Index("messages_by_chat", "messages", "environment_id, thread, id"),
-    Index("messages_by_chat_author_time", "messages", "environment_id, thread, author, created_at"),
+    Index("messages_by_chat_author_time", "messages", "environment_id, thread, author, created_at, session, reply_target"),
     Index("messages_by_chat_time", "messages", "environment_id, thread, created_at, id"),
     Index("messages_by_environment", "messages", "environment_id, id"),
     Index("messages_by_key", "messages", "environment_id, idempotency"),
@@ -46,6 +46,8 @@ INDEXES = (
     Index("sent_agents_by_resume", "sent_agents", "resume"),
     Index("reactions_by_environment", "reactions", "environment_id, id"),
     Index("statistics_by_key", "statistics", "key"),
+    Index("task_logs_by_task", "task_logs", "task_id, id"),
     Index("tasks_by_state", "tasks", "environment_id, state, id"),
+    Index("test_turns_by_state", "test_turns", "state, id"),
 )
 
