@@ -51,7 +51,7 @@ class TestsCommand(Command):
         return 0
 
     def load(self, args: Namespace, caller: Caller) -> int:
-        started_turns, waiting = self.rows.running(), self.rows.waiting()
+        started_turns, waiting = self.turns.running(), self.rows.waiting()
         machine = MachineLoad.read()
         excess = machine.beyond(len(started_turns))
         excess_note = f"; {excess} beyond what {len(started_turns)} test runs going explain" if excess else ""

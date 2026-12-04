@@ -3,7 +3,7 @@ from journal.features.workers.support.test_turns import TestTurns
 
 
 class TestTurnsResume(Seed):
-    """At boot the test turns that waited when the server stopped start again in order, and a turn that was running without a run to wait on is over."""
+    """At boot the test turns the restart took the callers of are ended as lost, a turn whose run still goes left to end."""
 
     __test__ = False
 

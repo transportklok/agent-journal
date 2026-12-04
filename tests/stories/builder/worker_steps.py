@@ -13,6 +13,7 @@ from journal.features.workers.support.worker_branch import WorkerBranch
 from journal.features.workers.support.worker_runner import WorkerRunner
 from journal.models.command_output import CommandOutput
 from journal.models.test_turn import TestTurn
+from journal.models.worker_state import WorkerState
 from journal.repositories.command_outputs import CommandOutputs
 from journal.repositories.test_turns import TestTurns
 from journal.repositories.scope import Scope
@@ -23,6 +24,7 @@ from journal.repositories.reviewers import Reviewers
 from journal.repositories.verifiers import Verifiers
 from journal.support.caller import Caller
 from journal.support.foreground_option import FOREGROUND_OPTION
+from journal.support.time_source import TimeSource
 from tests.agent_hooks import pass_time
 from tests.stories.builder.step_result import StepResult
 
@@ -98,9 +100,15 @@ class WorkerSteps:
         with self.app.container.get(Scope).environment(1):
             worker = self.app.container.get(Workers).find(agent.number)
             folder = str(self.app.container.get(WorkerBranch).place(worker))
-            turn = TestTurn(environment_id=1, worker=worker.id, ids=ids, command=f"./run_tests.sh {ids}", folder=folder).started(0.0)
+            turn = TestTurn(environment_id=1, worker=worker.id, ids=ids, command=f"./run_tests.sh {ids}", folder=folder).started(self.app.container.get(TimeSource).seconds())
             self.app.container.get(TestTurns).save(turn, Actor.worker(worker.id))
         return self.observed(f"the {agent.role} has a test turn running {ids}", None, None)
+
+    def worker_left_clocking_out_by_a_restart(self, agent: StoryAgent) -> StepResult:
+        with self.app.container.get(Scope).environment(1):
+            workers = self.app.container.get(Workers)
+            workers.save(workers.find(agent.number).with_(state=WorkerState.CLOCKING_OUT), Actor.system())
+        return self.observed(f"a restart cut off the {agent.role}'s clock-out, which went on in the journal", None, None)
 
     def test_turn_left_waiting_by_a_gone_caller(self, agent: StoryAgent, ids: str) -> StepResult:
         with self.app.container.get(Scope).environment(1):

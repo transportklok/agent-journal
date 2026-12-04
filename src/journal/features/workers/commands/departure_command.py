@@ -36,7 +36,7 @@ from journal.features.workers.support.worker_stacks import WorkerStacks
 
 TESTING_REFUSAL = "your clock-out was held by a plugin before the journal rebased your work and ran your tests; fix what it found, then clock out again"
 DELIVERY_REFUSAL = "your tests passed, but a plugin held your work before it reaches the agent that sent you; fix what it found, then clock out again, and the journal runs your tests again"
-CONTINUES = "your clock-out continues on the journal{turn}: the journal hands your work in when the tests pass and tells you if they fail; end your turn now, do not retry it or declare yourself stuck"
+CONTINUES = "your clock-out continues on the journal{turn}: the journal hands your work in when the tests pass and tells you if they fail, so end your turn now; if the journal restarts first, the turn is lost and the journal starts you again to clock out once more, and then you clock out again"
 SENT_BACK = "Your clock-out, which went on in the journal after it answered you, did not stand. Fix what it found, then clock out again:"
 UNSENT = "its clock-out did not stand and it could not be sent back ({reason}): {refusal}"
 
@@ -138,6 +138,9 @@ class DepartureCommand(Command):
         print("your branch changes no file, so the journal runs no tests for it")
 
     def tested(self, worker: Worker, task: Task, tests: str, caller: Caller) -> None:
+        if TestSelection.parsed(tests).is_none():
+            self.untested(worker, task, TestSelection.parsed(tests), caller)
+            return
         folder = self.branch.place(worker)
         if not TestSelection.parsed(tests).names_tests(folder):
             raise Rejection(f"name the tests for {', '.join(self.branch.touched(worker) or ()) or 'your changes'}: journal clock-out \"<report>\" --tests \"<args>\"")
@@ -145,6 +148,17 @@ class DepartureCommand(Command):
         if not turn.has_passed():
             raise Rejection(f"your tests did not pass, so your clock-out does not stand: fix them and clock out again\n{run_lines}")
         self.logs.save(TaskLog.build(task, f"tests passed at clock-out: {turn.command}", self.time_source.moment().timestamp()), caller.actor)
+
+    def untested(self, worker: Worker, task: Task, selection: TestSelection, caller: Caller) -> None:
+        """A clock-out whose worker says no test covers its change takes no test turn, unless the project's affected-tests command names some."""
+        if not selection.none_reason():
+            raise Rejection('say why no test covers your change: journal clock-out "<report>" --tests "none: <why>"')
+        covering = self.affected.selection(worker).arguments
+        if covering:
+            self.tested(worker, task, shlex.join(covering), caller)
+            return
+        self.logs.save(TaskLog.build(task, f"no tests at clock-out: {selection.none_reason()}", self.time_source.moment().timestamp()), caller.actor)
+        print(f"the journal runs no tests for your clock-out: {selection.none_reason()}")
 
     def with_affected(self, worker: Worker, tests: str, folder: Path) -> str:
         missing = TestSelection.parsed(tests).missing(self.affected.selection(worker))

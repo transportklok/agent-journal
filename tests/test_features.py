@@ -1141,7 +1141,7 @@ def test_a_workers_turn_to_run_tests_starts_when_fewer_runs_go_than_the_budget_e
         thread.join(10)
 
 
-def test_a_test_run_stops_at_its_time_limit_a_worker_that_ends_takes_out_its_turns_and_waiting_turns_start_again_after_a_restart(app: App, tmp_path, monkeypatch):
+def test_a_test_run_stops_at_its_time_limit_a_worker_that_ends_takes_out_its_turns_and_a_restart_ends_the_turns_it_took_the_callers_of(app: App, tmp_path, monkeypatch):
     import threading
     import time
     from types import SimpleNamespace
@@ -1149,6 +1149,7 @@ def test_a_test_run_stops_at_its_time_limit_a_worker_that_ends_takes_out_its_tur
     from journal.features.shell.support.readers import Readers
     from journal.features.workers.support.test_turns import TestTurns
     from journal.models.command_output import CommandOutput
+    from journal.models.test_turn import TestTurn
     from journal.models.worker import Worker
     from journal.repositories.command_outputs import CommandOutputs
     from journal.repositories.environments import Environments
@@ -1228,12 +1229,11 @@ def test_a_test_run_stops_at_its_time_limit_a_worker_that_ends_takes_out_its_tur
     with scope.environment(1):
         for number in (1, 2, 3):
             turns.open_turn(SimpleNamespace(id=number, name=f"Worker {number}", environment_id=1), "t", "pytest -q t", str(tmp_path / f"wt{number}"))
-    resumed = turns.resume()
-    for number in (1, 2, 3):
-        assert until(lambda: len(started) == number) and started == list(range(1, number + 1)), "after a restart the waiting turns run in order, one at a time"
-        gates[number].set()
-    for thread in resumed:
-        thread.join(10)
+    with scope.environment(1):
+        lost = TestTurn(environment_id=1, worker=4, ids="t", command="pytest -q t", folder=str(tmp_path / "wt4")).started(1.0)
+        app.container.get(TurnRows).save(lost, Actor.system())
+        turns.resume()
+        assert started == [] and app.container.get(TurnRows).waiting() == [] and app.container.get(TurnRows).running() == [], "after a restart the turns whose callers it took, waiting or running without a run, are ended as lost and none runs"
 
 
 def test_a_turn_runs_the_projects_test_command_is_refused_without_one_and_a_worker_holds_one_turn_and_a_worktree_one_run(app: App, tmp_path):
@@ -7638,6 +7638,30 @@ def test_a_running_turn_whose_output_row_is_gone_no_longer_counts_as_running(app
         rows = app.container.get(TurnRows)
         rows.save(TestTurn(environment_id=1, worker=1, ids="tests/test_a.py", command="pytest tests/test_a.py", folder=".").started(1.0).backgrounded(987654), Actor.system())
         assert app.container.get(TestTurns).running() == [], "an output kept no longer ended long ago, so its turn holds no run"
+
+
+def test_running_turns_left_without_a_run_are_ended_so_the_turns_going_never_exceed_the_runs_that_go(app: App):
+    from journal.features.workers.support.test_turns import TestTurns
+    from journal.models.command_output import CommandOutput
+    from journal.models.test_outcome import TestOutcome
+    from journal.models.test_turn import TestTurn
+    from journal.models.test_turn_state import TestTurnState
+    from journal.repositories.command_outputs import CommandOutputs
+    from journal.repositories.test_turns import TestTurns as TurnRows
+    user_set(app, WorkersOptions.TEST_RUN_MINUTES.key, 10)
+    now = app.container.get(TimeSource).seconds()
+    with app.container.get(Scope).environment(MAIN):
+        rows, outputs = app.container.get(TurnRows), app.container.get(CommandOutputs)
+        ended_run = outputs.save(CommandOutput(chain="a", command="pytest a", folder="/tmp/a", ended=True), Actor.system())
+        going_run = outputs.save(CommandOutput(chain="b", command="pytest b", folder="/tmp/b"), Actor.system())
+        left = rows.save(TestTurn(environment_id=1, worker=1, command="pytest a", folder="/nowhere/a").started(now).backgrounded(ended_run.row_id), Actor.system())
+        going = rows.save(TestTurn(environment_id=1, worker=2, command="pytest b", folder="/nowhere/b").started(now).backgrounded(going_run.row_id), Actor.system())
+        lost = rows.save(TestTurn(environment_id=1, worker=3, command="pytest c", folder="/nowhere/c").started(now - 10 * 60 - 120), Actor.system())
+        fresh = rows.save(TestTurn(environment_id=1, worker=4, command="pytest d", folder="/nowhere/d").started(now), Actor.system())
+        assert [turn.id for turn in app.container.get(TestTurns).running()] == [going.id, fresh.id], "only the turns whose run still goes count, as the load's turns going"
+        assert rows.find(left.id).state == TestTurnState.ENDED, "a turn whose run ended is ended"
+        assert (rows.find(lost.id).state, rows.find(lost.id).outcome) == (TestTurnState.ENDED, TestOutcome.FAILED), "a turn past the time limit with no run found is failed"
+        assert rows.find(fresh.id).state == TestTurnState.RUNNING, "a turn within the time limit keeps its place while its run starts"
 
 
 def test_a_task_a_worker_finished_reads_done_on_its_page_until_the_merge_whatever_the_task_row_still_holds():

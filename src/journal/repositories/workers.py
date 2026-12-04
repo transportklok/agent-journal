@@ -37,7 +37,7 @@ class Workers(ScopedRepository[Worker]):
     def clock_out_continued(self, n: int, time: float, actor: Actor) -> None:
         with self.connection.transaction():
             current = self.find(n)
-            if current.is_running():
+            if current.is_running() or current.is_clocking_out():
                 self.save(current.clock_out_continued(time), actor)
 
     def numbered(self, n: int) -> list[Worker]:
