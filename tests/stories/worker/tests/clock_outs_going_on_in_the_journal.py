@@ -5,15 +5,14 @@ from journal.features.workers.workers_options import BUILDER_MODE, WorkersOption
 from journal.models.worker_state import WorkerState
 from journal.support.agent_role import AgentRole
 from tests.stories.builder.story_marks import setting, story
+from tests.stories.fixtures.worker.worker_clocking_out_in_the_journal import WorkerClockingOutInTheJournal
 from tests.stories.fixtures.worker.worker_holding_a_test_turn import WorkerHoldingATestTurn
 
 PASSING_SCRIPT = "#!/bin/sh\necho '1 passed'\n"
 FAILING_SCRIPT = "#!/bin/sh\necho 'FAILED test_parser.py::test_reads - assert 1 == 2'\necho '1 failed'\nexit 1\n"
 
 
-@story(WorkerHoldingATestTurn, mode=BUILDER_MODE, subject=AgentRole.WORKER)
-@setting(WorkersOptions.TEST_COMMAND, "./run_tests.sh")
-@setting(WorkersOptions.CLOCK_OUT_FOREGROUND_SECONDS, 0)
+@story(WorkerClockingOutInTheJournal, mode=BUILDER_MODE, subject=AgentRole.WORKER)
 def test_a_clock_out_waiting_for_a_test_turn_answers_at_once_lets_the_run_end_unflagged_and_hands_the_work_in_once_the_tests_pass(story):
     story.project_script_holding("run_tests.sh", PASSING_SCRIPT)
     story.worker_test_run_ends_after(story.agents.subject, 1.0)

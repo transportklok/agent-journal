@@ -34,11 +34,13 @@ from journal.support.time_source import TimeSource
 
 POLL_SECONDS = 0.2
 LAST_LINES = 10
+# past the time limit, the seconds a turn with no run found keeps its place before it is ended as lost
+LOST_GRACE_SECONDS = 60
 PASSED_COUNT = re.compile(r"\b(\d+) passed\b")
 
 
 class TestTurns:
-    """The test budget: a worker's turn to run tests is a row, started through the shell runner in the worker's own worktree as soon as fewer runs go than the budget allows and it is first of those that wait with a caller still waiting on them, else it waits in order; one that would wait when the waiting cap is full is refused, and while a restart of its journal waits none starts: the turn is taken out and refused, so the restart never waits on a run started after it was asked. A run past the time limit is stopped and reported to its worker as timed out, one moved to the background too; a turn stops its own run alone, never another run in the folder; a worker that ends takes out its turns, waiting or running; a worker holds one turn at a time, and its clock-out, instead of being refused, waits for the turn the worker holds to end and then opens its own; turns waiting at a restart start again in order. Its result is what the project's reader for the command picks, and the turn ends when the run does, or, for a run moved to the background, when its output ends; either way how the run ended is kept on its worker, its failed runs in a row counted and a passed one ending the count. A run the shell runner moved to the background is waited for until the foreground limit has passed since it began, so a turn's result is handed back in the foreground."""
+    """The test budget: a worker's turn to run tests is a row, started through the shell runner in the worker's own worktree as soon as fewer runs go than the budget allows and it is first of those that wait with a caller still waiting on them, else it waits in order; one that would wait when the waiting cap is full is refused, and while a restart of its journal waits none starts: the turn is taken out and refused, so the restart never waits on a run started after it was asked. A run past the time limit is stopped and reported to its worker as timed out, one moved to the background too; a turn stops its own run alone, never another run in the folder; a worker that ends takes out its turns, waiting or running; a worker holds one turn at a time, and its clock-out, instead of being refused, waits for the turn the worker holds to end and then opens its own; turns a restart took the caller of are ended as lost, as is a turn left running with its run ended or past the time limit with no run found. Its result is what the project's reader for the command picks, and the turn ends when the run does, or, for a run moved to the background, when its output ends; either way how the run ended is kept on its worker, its failed runs in a row counted and a passed one ending the count. A run the shell runner moved to the background is waited for until the foreground limit has passed since it began, so a turn's result is handed back in the foreground."""
 
     __test__ = False
 
@@ -247,26 +249,29 @@ class TestTurns:
     def holders(self) -> list[int]:
         return sorted({turn.worker for turn in [*self.turns.waiting(), *self.turns.running()]})
 
-    def resume(self) -> list[threading.Thread]:
-        for turn in self.turns.running():
-            if turn.output == 0:
+    def resume(self) -> None:
+        """At boot every turn whose caller the restart took is ended as lost: each waiting one, and each running one without a run still going; the worker is started again and asks anew."""
+        live = {turn.id for turn in self.running() if turn.output}
+        for turn in [*self.turns.waiting(), *self.turns.running()]:
+            if turn.id not in live:
                 self.turns.save(turn.ended(), Actor.system())
-        threads = [threading.Thread(target=self.resumed, args=(turn,), daemon=True, name="test-turn") for turn in self.turns.waiting()]
-        for thread in threads:
-            thread.start()
-        return threads
-
-    def resumed(self, turn: TestTurn) -> None:
-        with self.scope.environment(turn.environment_id):
-            worker = self.workers.find(turn.worker)
-            caller = Caller.worker(self.environments.find(turn.environment_id).name, worker.id, worker.session, worker.provider)
-            if self.waited(turn):
-                self.run_turn(turn, caller, turn.environment_id)
 
     def running(self) -> list[TestTurn]:
+        """The turns whose run still goes; one left running with its run ended, or past the time limit with no run found, is ended here, so it never holds a place in the budget."""
         turns = self.turns.running()
         unended = self.outputs.unended_among([turn.output for turn in turns if turn.output])
-        return [turn for turn in turns if turn.output == 0 or turn.output in unended]
+        going = [turn for turn in turns if turn.output in unended or (turn.output == 0 and not self.is_lost(turn))]
+        for turn in [turn for turn in turns if turn not in going]:
+            self.turns.save(turn.ended() if turn.output else turn.failed_run(0).ended(), Actor.system())
+        return going
+
+    def is_lost(self, turn: TestTurn) -> bool:
+        """Whether a turn running with no output of its own is past the time limit and has no run going in its folder."""
+        if self.time_source.seconds() - turn.started_at <= self.limit_seconds() + LOST_GRACE_SECONDS:
+            return False
+        with self.scope.environment(turn.environment_id):
+            output = self.run_output(turn)
+        return output is None or output.ended
 
     def result(self, turn: TestTurn, text: str) -> str:
         lines = [line for line in text.splitlines() if not line.startswith(EXIT)]
