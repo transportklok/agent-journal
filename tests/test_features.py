@@ -5344,6 +5344,45 @@ def test_files_written_into_a_repository_folder_the_worker_has_no_worktree_of_re
     assert out.code != 0 and "mobile/" in out.error, "rather than lose them when the worktree is removed"
 
 
+def worker_with_a_clone_of_mobile(app: App, monkeypatch):
+    """A worker on platform whose worktree holds a clone of mobile a command made there, recorded on its row as one of its repositories, the project's mobile moved on since; its folder and its caller."""
+    from journal.repositories.workers import Workers
+    root = workspace_made(app, ("platform", "mobile"))
+    _, folder, caller = worktree_worker(app, monkeypatch, "platform totals")
+    git_run(folder, "clone", "-q", str(root / "mobile"), str(folder / "mobile"))
+    committed(root / "mobile", "later.php", "<?php\n// the project's later line\n")
+    with app.container.get(Scope).environment(MAIN):
+        workers = app.container.get(Workers)
+        workers.save(workers.find(1).with_(repositories=("platform", "mobile")), Actor.system())
+    return folder, caller
+
+
+def test_a_clone_standing_where_a_workers_inner_worktree_belongs_is_no_repository_of_its_and_never_clashes_at_clock_out(app: App, monkeypatch):
+    folder, caller = worker_with_a_clone_of_mobile(app, monkeypatch)
+    committed(folder / "platform", "totals.php", "<?php\n// totals\n")
+    out = proved_and_out(app, caller, "platform/totals.php:1")
+    assert out.code == 0, f"a clone lacking the project's head was rebased and refused with a clash in no file: {out.error}"
+    assert [repository.label() for repository in app.container.get(WorkerBranch).repositories(worker_row(app))] == ["the project", "platform"]
+    assert not (folder / "mobile" / "later.php").exists(), "the clone is neither committed into nor rebased"
+
+
+def test_work_left_in_a_clone_where_a_workers_inner_worktree_belongs_refuses_clock_out_rather_than_be_lost(app: App, monkeypatch):
+    folder, caller = worker_with_a_clone_of_mobile(app, monkeypatch)
+    (folder / "mobile" / "draft.php").write_text("<?php\n")
+    out = proved_and_out(app, caller)
+    assert out.code != 0 and "mobile/draft.php" in out.error and "clash" not in out.error, out.error
+
+
+def test_a_rebase_git_refuses_without_a_conflict_names_gits_reason_rather_than_a_clash_in_no_file(app: App, monkeypatch):
+    root = workspace_made(app, ("platform",))
+    _, folder, _ = worktree_worker(app, monkeypatch, "platform totals")
+    committed(folder / "platform", "totals.php", "<?php\n// totals\n")
+    committed(root / "platform", "notes.md", "a later note\n")
+    (folder / "platform" / "notes.md").write_text("the worker's untracked copy\n")
+    clashing = app.container.get(WorkerBranch).rebased_onto_branch(worker_row(app))
+    assert "git failed" in clashing and "untracked" in clashing and "the files of" not in clashing, clashing
+
+
 def test_a_rebase_conflict_in_an_inner_repository_merges_nothing_anywhere(app: App, monkeypatch):
     root = workspace_made(app, ("platform",))
     _, folder, caller = worktree_worker(app, monkeypatch, "platform totals")
