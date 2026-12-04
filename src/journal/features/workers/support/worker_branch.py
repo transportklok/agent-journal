@@ -449,7 +449,7 @@ class WorkerBranch:
             return self.rebuild(folder) if rebuilt else ""
         if clashing:
             return ", ".join(repository.path(path) for path in clashing.split(", "))
-        return f"no file of {repository.label()}, since git failed: {(outcome.stderr.strip().splitlines() or ['no reason'])[-1]}"
+        return f"no file of {repository.label()}, since git failed: {(outcome.stderr.strip().splitlines() or ['no reason'])[0]}"
 
     def is_automatic_step(self, folder: Path, outcome: subprocess.CompletedProcess) -> bool:
         return outcome.returncode != 0 and self.is_rebasing(folder) and (self.is_built_clash(folder) or self.is_empty_step(folder))
