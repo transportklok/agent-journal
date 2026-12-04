@@ -47,7 +47,7 @@ async function playInto(sink, sources) {
 
 await fs.mkdir(out, { recursive: true });
 await fs.writeFile(`${out}/selftest-tone.wav`, toneWav());
-const spoken = await playInto('voice_out', ['voice_mic', 'meet_in.monitor']);
+const spoken = await playInto('voice_out', ['voice_mic', 'meet_in.monitor', 'voice_out.monitor']);
 const meeting = await playInto('meet_in', ['meet_in.monitor', 'voice_mic']);
 const checks = {
   bot_voice_reaches_its_microphone: spoken.voice_mic > HEARD_DB,
