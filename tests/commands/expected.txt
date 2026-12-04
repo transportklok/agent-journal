@@ -1318,7 +1318,6 @@ usage.check_minutes = 15
 workers.lockout_seconds = 30
 workers.orchestrator_hands_off = True  (the user sets it)
 workers.memory_warning_megabytes = 4096
-workers.memory_floor_mb = 0
 workers.refused_commits = 
 workers.memory_limit_megabytes = 8192
 workers.memory_total_megabytes = 16384
