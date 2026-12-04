@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pagePhase, StateLog } from './phase.mjs';
-import { wavLevels, loudestBetween, secondsAbove, toneWav, FLOOR_DB } from './levels.mjs';
+import { wavLevels, loudestBetween, secondsAbove, toneWav, recordersListed, FLOOR_DB } from './levels.mjs';
 
 const look = (text, inCall = false, closed = false) => ({ text, inCall, closed });
 
@@ -52,4 +52,10 @@ test('a recording cut off before its header was finished is read to its end', ()
   const wav = toneWav(0.5, 440, 8000);
   wav.writeUInt32LE(0x7fffffff, 40);
   assert.equal(wavLevels(wav).length, 1);
+});
+
+test('the self-test plays only once every recorder is listed by PulseAudio', () => {
+  assert.equal(recordersListed('', 2), false);
+  assert.equal(recordersListed('3\t1\t5\tprotocol-native.c\ts16le 2ch 44100Hz\n', 2), false);
+  assert.equal(recordersListed('3\t1\t5\tx\n4\t2\t6\tx\n', 2), true);
 });

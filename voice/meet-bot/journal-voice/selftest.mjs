@@ -3,12 +3,25 @@
 import fs from 'node:fs/promises';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { toneWav, wavLevels, FLOOR_DB } from './levels.mjs';
+import { toneWav, wavLevels, recordersListed, FLOOR_DB } from './levels.mjs';
 
 const run = promisify(execFile);
 const out = process.env.OUT_DIR ?? '/out';
 const HEARD_DB = -30;
 const SILENT_DB = -70;
+
+/** Waits until PulseAudio lists every recorder, so the tone never plays before a cold recorder is connected. */
+async function recordersRunning(count) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const { stdout } = await run('pactl', ['list', 'short', 'source-outputs']);
+    if (recordersListed(stdout, count)) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`${count} recorders never connected to PulseAudio`);
+}
 
 /** The loudest level each source records while the tone plays into the sink. */
 async function playInto(sink, sources) {
@@ -16,7 +29,7 @@ async function playInto(sink, sources) {
     const file = `${out}/selftest-${sink}-${source}.wav`;
     return { source, file, process: spawn('parecord', [`--device=${source}`, '--file-format=wav', file]) };
   });
-  await new Promise((resolve) => setTimeout(resolve, 500));
+  await recordersRunning(sources.length);
   await run('paplay', [`--device=${sink}`, `${out}/selftest-tone.wav`]);
   await new Promise((resolve) => setTimeout(resolve, 500));
   const loudest = {};
