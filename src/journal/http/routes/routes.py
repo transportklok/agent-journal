@@ -1,5 +1,10 @@
 from journal.container import Container
 from journal.http.controllers.agents import AgentController
+from journal.models.agent import Agent
+from journal.models.entry import Entry
+from journal.models.link import Link
+from journal.models.message import Message
+from journal.models.test_turn import TestTurn
 from journal.http.controllers.attachments import AttachmentController
 from journal.http.controllers.checks import CheckController
 from journal.http.controllers.cli import CliController
@@ -183,7 +188,7 @@ class Routes:
         router.get(f"{API}/workers/{{id}}/transcript", get(TranscriptController).worker_transcript)
         self.listed(router, "verifiers", get(VerifierController))
         self.listed(router, "reviewers", get(ReviewerController))
-        self.listed(router, "test_turns", get(TestTurnController))
+        self.listed_cached(router, "test_turns", get(TestTurnController), (TestTurn.table(),))
         router.get(f"{API}/verifiers/{{id}}/transcript", get(TranscriptController).verifier_transcript)
 
     def chat(self, router: Router) -> None:
@@ -191,7 +196,7 @@ class Routes:
         messages, notices = get(MessageController), get(NoticeController)
         router.post(f"{API}/messages/read", messages.read_all)
         router.get(f"{API}/messages/sent/{{key}}", messages.sent)
-        self.listed(router, "messages", messages)
+        self.listed_cached(router, "messages", messages, (Message.table(), Link.table()))
         router.post(f"{API}/messages", messages.store)
         router.post(f"{API}/messages/{{id}}", messages.update)
         self.acts(router, "messages", messages, "read", "reply", "delete", "react", "press", "dock", "unpin", "undock")
@@ -236,7 +241,7 @@ class Routes:
         agents, transcripts, skills = get(AgentController), get(TranscriptController), get(SkillController)
         router.get(f"{API}/agents/live", agents.current)
         router.get(f"{API}/agents/controls/{{provider}}", agents.controls)
-        self.listed(router, "agents", agents)
+        self.listed_cached(router, "agents", agents, (Agent.table(), Entry.table()))
         router.get(f"{API}/agents/{{id}}/edits", agents.edits)
         router.get(f"{API}/agents/{{id}}/edits/text", agents.edited_text)
         router.get(f"{API}/agents/{{id}}/edits/image", agents.edited_image)
@@ -318,6 +323,11 @@ class Routes:
     @staticmethod
     def listed(router: Router, name: str, controller) -> None:
         router.get(f"{API}/{name}", controller.index)
+        router.get(f"{API}/{name}/{{id}}", controller.show)
+
+    @staticmethod
+    def listed_cached(router: Router, name: str, controller, tables: tuple[str, ...]) -> None:
+        router.get_cached(f"{API}/{name}", controller.index, tables)
         router.get(f"{API}/{name}/{{id}}", controller.show)
 
     @classmethod
