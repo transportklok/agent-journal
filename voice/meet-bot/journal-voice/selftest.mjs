@@ -32,6 +32,9 @@ async function playInto(sink, sources) {
   await recordersRunning(sources.length);
   await run('paplay', [`--device=${sink}`, `${out}/selftest-tone.wav`]);
   await new Promise((resolve) => setTimeout(resolve, 500));
+  const graph = await run('pactl', ['list', 'short', 'sources']);
+  const outputs = await run('pactl', ['list', 'short', 'source-outputs']);
+  await fs.writeFile(`${out}/selftest-${sink}-graph.txt`, `${graph.stdout}\n${outputs.stdout}`);
   const loudest = {};
   for (const recorder of recorders) {
     recorder.process.kill('SIGINT');
