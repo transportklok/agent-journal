@@ -24,6 +24,7 @@ from tests.user_settings import user_set
 from journal.engine.engine_nudges import EngineNudges
 from tests.nudge_lines import nudge_reached
 from journal.events.blocking import Blocking
+from journal.http.controllers.hooks import FIRING_HEADER
 
 MAIN = 1
 """The id of main, made by the first hook: what a test reads directly, it reads there."""
@@ -101,6 +102,55 @@ def test_a_deferred_listener_runs_after_the_reply_and_never_refuses(app: App):
     assert status == 200
     assert noted.ran.wait(2)
     assert noted.seen[0].call.tool == "Write" and noted.seen[0].session == "s1" and noted.seen[0].environment_id == 1
+
+
+def held_deferred_worker(app: App) -> threading.Event:
+    """Holds the deferred worker on a gate, as a stalled disk would, until the test sets it."""
+    gate = threading.Event()
+    app.container.get(ListenerQueue).add(lambda: gate.wait(10))
+    return gate
+
+
+def routed_hook(app: App, body: dict, firing: str = "") -> tuple[int, dict]:
+    """A hook answered by the journal's router while the deferred worker is held, so nothing drains it first."""
+    import json
+    from journal.http.support.json_out import JsonOut
+    from journal.http.router import Router
+    from journal.http.support.request_reading import RequestReading
+    from journal.http.support.identity import Identity
+    head = RequestReading.head("POST", "/hooks/claude", {"Content-Type": "application/json", "X-Journal-Env": "main", **({FIRING_HEADER: firing} if firing else {})})
+    answer = app.container.get(Router).route(RequestReading.read(head, json.dumps(body).encode(), app.container.get(Identity)))
+    return answer.status, json.loads(JsonOut.encoded(answer.body))
+
+
+def test_a_hooks_answer_is_written_into_its_entry_after_the_reply_and_a_resent_hook_still_finds_it(app: App):
+    app.container.get(Bus).add_answer_listener(ToolStarting, RefuseWrites(), Blocking.ANSWER)
+    gate = held_deferred_worker(app)
+    write = {"hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Write", "tool_input": {}}
+    try:
+        assert routed_hook(app, write, "f1")[0] == 409
+        entry = app.container.get(Entries).scoped()[-1]
+        assert entry.entry_type == "ToolStarting" and "refused" not in entry.data, "the entry is written before the answer and the answer only after the reply"
+        status, body = routed_hook(app, write, "f1")
+        assert status == 409 and body["error"] == "no work declared", "a hook sent again while its answer waits is answered from its entry, the waiting answer written first"
+        assert len(app.container.get(Entries).scoped()) == 1, "and reaches no listener nor a second entry"
+    finally:
+        gate.set()
+    app.container.get(ListenerQueue).drain()
+    assert app.container.get(Entries).scoped()[-1].data["refused"] == "no work declared"
+
+
+def test_a_sessions_waiting_answers_are_written_before_its_next_hook_is_read(app: App):
+    app.container.get(Bus).add_answer_listener(Stop, RefuseEveryStop(), Blocking.ANSWER)
+    gate = held_deferred_worker(app)
+    try:
+        routed_hook(app, {"hook_event_name": "Stop", "session_id": "s1", "stop_hook_active": False})
+        stop = app.container.get(Entries).scoped()[-1]
+        assert "refused" not in stop.data
+        routed_hook(app, {"hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Read", "tool_input": {"file_path": "a.py"}})
+        assert app.container.get(Entries).find(stop.row_id).data["refused"].startswith("finish the task in hand first"), "the next hook writes the refused stop first, so its readers count it"
+    finally:
+        gate.set()
 
 
 def test_every_hook_kind_translates(app: App):
