@@ -30,8 +30,9 @@ __journal_code=0
 POLL_SECONDS = 0.02
 TREE_FOLDER = "#folder\t"
 # Claude Code's snapshot of a bash setup can carry set -o onecmd, which ends a shell after the command it reads next; turned off on
-# the same line as each part, it never ends the shell the chain's next parts are written to
-ONECMD_RESET = "set +t 2>/dev/null"
+# the same line as each part, it never ends the shell the chain's next parts are written to; `command` keeps a shell without -t, dash,
+# from ending on the refused option
+ONECMD_RESET = "command set +t 2>/dev/null"
 
 
 class ChainWorker:
