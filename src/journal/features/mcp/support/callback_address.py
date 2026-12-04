@@ -37,7 +37,7 @@ class CallbackAddress:
         if parts.scheme != "http" or parts.hostname not in LOCAL_HOSTS or parts.username is not None or parts.password is not None:
             raise Rejection("the address must start with http://localhost or http://127.0.0.1")
         if self.port_of(parts) != self.port or parts.path != self.path:
-            raise Rejection(f"the address is not the one this sign-in waits on, http://localhost:{self.port}{self.path}: press Sign in again and use the newest sign-in page")
+            raise Rejection(f"this sign-in waits on http://localhost:{self.port}{self.path}: press Sign in again, use the newest page")
         if not parts.query:
             raise Rejection("the address has no answer from the sign-in page after the ?: copy it again, whole")
         return f"{self.path}?{parts.query}"

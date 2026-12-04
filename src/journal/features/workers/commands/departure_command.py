@@ -102,7 +102,7 @@ class DepartureCommand(Command):
             raise Rejection(f"still not committed after the journal's commit: {', '.join(uncommitted)}; check git status, fix it and clock out")
         strays = self.branch.other_repository_work(worker) if worker.worktree else []
         if strays:
-            raise Rejection(f"your worktree's folders outside your task's repositories hold work that would be lost: {', '.join(strays)}; move or remove them")
+            raise Rejection(f"your worktree folders outside your task's repositories hold work to lose: {', '.join(strays)}; move or remove them")
         lying = self.branch.branch_untracked_files(worker) if worker.worktree else []
         if lying:
             raise Rejection(f"{', '.join(lying)} lie untracked in the checkout; only the agent clears that: journal stuck \"untracked in checkout\"")

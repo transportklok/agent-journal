@@ -260,7 +260,7 @@ def test_a_worktree_reads_the_journals_hooks_through_one_link_and_its_git_status
     local = folder / ".claude" / "settings.local.json"
     written = json.loads(local.read_text())
     assert local.is_symlink() and local.resolve() == (app.config.home / "runtime" / "worktree-settings" / "claude.json").resolve(), "the worktree reads the journal's hooks through a link to one file the main checkout's journal writes"
-    assert str(root) in json.dumps(written["hooks"]) and written["statusLine"]["command"], "naming the main root, with the status line"
+    assert all("--git-common-dir" in command and 'hook.sh claude \\"$root\\"' in command for command in json.dumps(written["hooks"]).split('"command": ')[1:]) and written["statusLine"]["command"], "each hook finds the main root through git's common dir when it runs and hands it to the hook script, with the status line"
     assert git("status", "--porcelain", cwd=folder).stdout == "", "the worktree's git status stays clean"
     assert tracked.read_text() == main_settings and (folder / ".claude" / "settings.json").read_text() == main_settings, "and no settings file of the project is written, in the worktree or in the main checkout"
 
@@ -307,7 +307,7 @@ def test_codex_in_a_new_worktree_runs_the_main_checkouts_hooks_trusted_without_a
     (home / "config.toml").write_text("".join(f'[hooks.state."{main_hooks}:{type_name}:0:0"]\ntrusted_hash = "x"\n\n' for type_name in ("session_start", "stop")))
     folder = Path(Launch.parse(["codex", "--worktree", "calm-river"], root).launch_file(Choice("calm-river"), StatusLine(root))["front"]["folder"])
     hooks = folder / ".codex" / "hooks.json"
-    assert hooks.is_symlink() and hooks.resolve() == main_hooks and str(root) in hooks.read_text(), "the worktree reads the main checkout's hooks, naming the main root"
+    assert hooks.is_symlink() and hooks.resolve() == main_hooks and "--git-common-dir" in hooks.read_text() and 'hook.sh codex \\"$root\\"' in hooks.read_text(), "the worktree reads the main checkout's hooks, which find the main root when they run"
     assert Codex.trusted_kinds(folder.resolve() / ".codex" / "hooks.json") == {"session_start", "stop"}, "and Codex trusts them at the worktree's path as it trusts them in the main checkout"
     assert tomllib.loads((home / "config.toml").read_text())["hooks"]["state"][f"{main_hooks}:stop:0:0"]["trusted_hash"] == "x", "the main checkout's trust kept"
 
