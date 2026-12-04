@@ -43,7 +43,7 @@ class SecretValues:
 
     def put_field(self, field: SecretField, value: str) -> None:
         if field.hidden and not PlausibleSecret([*self.values(), field.variable]).admits(value):
-            raise Rejection(f"the value of {field.name} is a common word or shorter than eight characters, so it is never masked: give it a real secret, or show the field if its value is no secret")
+            raise Rejection(f"the value of {field.name} is a common word or too short to mask: give it a real secret, or show the field")
         if field.hidden:
             self.put(field.variable, value)
         else:

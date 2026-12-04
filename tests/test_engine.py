@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request as HttpRequest, urlopen
 from tests.suite_app import SuiteApp
+from tests.main_journal import main_journal
 from journal.support.timeout import Timeout
 from journal.repositories.reports import Reports
 from journal.events.rows.worker_mention import WorkerMention
@@ -181,7 +182,7 @@ def write(app):
 
 
 def test_the_state_is_in_the_database_so_a_new_server_finds_it(tmp_path):
-    first = App(Config(tmp_path, port=0))
+    first = main_journal(Config(tmp_path, port=0))
     first.container.get(SettingRows).save(Setting(environment_id=0, key="features.skills", value=False), Actor.system())
     first.runtime().start()
     hook(first, "SessionStart")
@@ -190,7 +191,7 @@ def test_the_state_is_in_the_database_so_a_new_server_finds_it(tmp_path):
     first.console().run(["environment", "overview"], AGENT)
     first.console().run(["task", "create", "t", "--start"], AGENT)
     first.runtime().stop()
-    second = App(Config(tmp_path, port=0))
+    second = main_journal(Config(tmp_path, port=0))
     second.runtime().start()
     try:
         assert second.container.get(SessionAgents).top("s1").task_id == 1
@@ -366,7 +367,7 @@ def test_a_renamed_state_answers_as_before_through_its_on_listeners_and_a_plain_
     assert Ended().respond(ToolStarting(agent=EVENT_AGENT, call=ToolCall(tool="Write", input={}, operation=Claude().operation("Write", {}))), settings).popped
     assert Ended().respond(SessionEnded(agent=EVENT_AGENT), settings) == Ended().none()
     names = [method.__name__ for _, method in Ended.listeners()]
-    assert set(names) == {"on_session_started", "on_prompt_submitted", "on_tool_starting"}
+    assert set(names) == {"on_session_started", "on_prompt_submitted", "on_tool_starting", "on_helper_assignment"}
 
 
 def test_the_stack_is_seeded_from_the_state_and_its_pause_chain_unwound_with_idle_at_the_bottom(connection, bus, scope):
@@ -2036,7 +2037,7 @@ HELPER_CONDUCTS = {
 }
 HELPER_FLOORS = {"worker": "Void", "reviewer": "Reviewing", "verifier": "Verifying", "subagent": "Researching"}
 HELPER_VERBS = {
-    "worker": ["await begin", "await clear", "build queued", "clock-in record", "clock-out record", "doc create", "doc show", "doc update", "memory add", "memory list", "memory remove", "memory skip", "memory weigh", "output list", "output read", "output status", "output watch", "proof record", "reader list", "report create", "report show", "rule list", "rule read", "search find", "stuck declare", "task log", "task show", "tests turn", "todo add", "todo check", "todo list", "worker notify", "worker peers", "worker report", "worker send"],
+    "worker": ["await begin", "await clear", "build queued", "clock-in record", "clock-out record", "doc create", "doc show", "doc update", "memory add", "memory list", "memory remove", "memory skip", "memory weigh", "output list", "output read", "output status", "output watch", "proof record", "reader list", "report create", "report show", "rule list", "rule read", "search find", "secret list", "secret run", "secret show", "stuck declare", "task log", "task show", "tests turn", "todo add", "todo check", "todo list", "worker notify", "worker peers", "worker report", "worker send"],
     "reviewer": ["doc show", "memory list", "output read", "report show", "review record", "rule list", "rule read", "search find", "task show"],
     "verifier": ["verdict give", "verdict model"],
     "subagent": ["doc create", "doc ready", "doc show", "doc update", "message list", "message recent", "output read", "plan add", "plan brief", "plan create", "plan phase", "plan ready", "plan show", "plan todos", "report create", "report ready", "report show", "report update", "rule list", "rule read", "search find", "task list", "task show"],
