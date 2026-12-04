@@ -4908,7 +4908,6 @@ def test_a_readers_command_run_with_three_different_arguments_tells_the_agent_to
     request = lambda line: ShellRequest(line=wrapped_line(line), cwd=str(app.config.root), shell="/bin/sh", environment=dict(os.environ))
     user_set(app, "shell.foreground", 1)
     b"".join(runner.run(request("sleep 1.5"), AGENT, MAIN))
-    said = link.pending_lines(MAIN)
     import time as clock
     from journal.repositories.command_outputs import CommandOutputs
     outputs = app.container.get(CommandOutputs)
@@ -4918,6 +4917,7 @@ def test_a_readers_command_run_with_three_different_arguments_tells_the_agent_to
             if ended():
                 break
             clock.sleep(0.1)
+    said = link.pending_lines(MAIN)
     assert "sleep ran with 3 different arguments" in said and "give reader naps a `--topic`" in said, said
 
 
@@ -6581,7 +6581,7 @@ def test_the_workers_list_returns_its_page_and_beside_it_only_the_workers_still_
     assert "report" in whole, "a worker read by its id comes with its report"
 
 
-def test_no_list_returns_more_than_its_page_and_a_page_of_open_rows_however_many_are_open(app: App):
+def test_a_list_returns_its_page_and_every_open_row_beside_it_however_many_are_open(app: App):
     from journal.http.listing import Listing
     from journal.models.task import Task
     from journal.repositories.tasks import Tasks
@@ -6590,9 +6590,9 @@ def test_no_list_returns_more_than_its_page_and_a_page_of_open_rows_however_many
     rows = tasks.query().filter_listed("id", ids)
     no_rows = rows.filter_listed("id", ())
     page = Listing(limit=20).listed(tasks, rows, rows, no_rows)
-    assert [row.row_id for row in page["rows"]] == ids[-40:], "three hundred open rows return the page and the page of open rows before it, never all three hundred"
+    assert [row.row_id for row in page["rows"]] == ids, "three hundred open rows return all of them, so a work list's open rows and counts are whole (on 2 Dec a list held 100 of 466 blocked tasks)"
     mixed = Listing(limit=20).listed(tasks, rows, rows.filter_listed("id", ids[::2]), no_rows)
-    assert len(mixed["rows"]) <= 40 and [row.row_id for row in mixed["rows"]][-20:] == ids[-20:], "the page and at most a page of open rows beside it"
+    assert [row.row_id for row in mixed["rows"]] == sorted({*ids[::2], *ids[-20:]}), "the newest page and every open row beside it"
     changed = Listing.query_listing({"since": str(timing.time() + 60)}).listed(tasks, rows, rows, no_rows)
     assert changed == {"rows": [], "is_last_page": True}, "a change read finds the rows changed since, here none, in SQL"
 
@@ -7542,7 +7542,8 @@ def test_switching_the_work_mode_tells_the_agent_once_which_mode_it_now_works_in
     """The mode is the floor of the agent's stack; when the user switches it, the next step says once what the new mode asks."""
     hook(app, "SessionStart")
     app.console().run(["environment", "overview"], AGENT)
-    use = lambda name: hook(app, "PreToolUse", tool_name="Read", tool_input={"file_path": name})[1].get("hookSpecificOutput", {}).get("additionalContext", "")
+    said = lambda name: hook(app, "PreToolUse", tool_name="Read", tool_input={"file_path": name})[1].get("hookSpecificOutput", {})
+    use = lambda name: (lambda out: out.get("additionalContext", "") + out.get("permissionDecisionReason", ""))(said(name))
     assert "you now work" not in use("a.py"), "nothing is said while the mode stays"
     user_set(app, "workers.mode", "orchestrator")
     switched = use("b.py")

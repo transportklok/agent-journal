@@ -23,7 +23,7 @@ class MessagesNudges:
     UNANSWERED_LAST_USE = Nudge("messages", "next_tool_held_until_answered", "reply to message {{messages|cap=62}} now; your next tool call waits for it", "", repeat=Timeout.seconds(0), chat_answerable=True)
     INBOX_EDIT_BLOCK = Nudge("messages", "write_held_until_read", "{{count}} unread messages", "run `journal message unread` before any other write", repeat=Timeout.seconds(0))
     UNANSWERED_MESSAGES = Nudge("messages", "answer_before_anything_else", "answer or react to message {{messages|cap=73}} before you go on", "", repeat=Timeout.seconds(300), chat_answerable=True)
-    UNREAD_TOOL_BLOCK = Nudge("messages", "tools_held_until_read", "read message {{messages|cap=40}} first: `journal message read`", "tool calls wait until you do", repeat=Timeout.seconds(0), chat_answerable=True)
+    UNREAD_TOOL_BLOCK = Nudge("messages", "tools_held_until_read", "read message {{messages|cap=40}} first: `journal message read <n>`", "tool calls wait until you do", repeat=Timeout.seconds(0), chat_answerable=True)
     UNANSWERED_TOOL_BLOCK = Nudge("messages", "tools_held_until_answered", "answer or react to message {{messages|cap=60}}; tool calls wait until you do", "", repeat=Timeout.seconds(0), chat_answerable=True)
     FULL_MESSAGE_READ = Nudge("messages", "read_the_words_whole", "run `journal message read <n>` and `journal question show <n>` alone, without a pipe", "", repeat=Timeout.seconds(0))
     RETIRED_TAGS = Nudge("messages", "tags_run_nothing", "tags run nothing any more", "reply with `journal message send '<text>' --reply-to <n>`, act by command", repeat=Timeout.minutes(60), kind=NudgeKind.REMARK)
