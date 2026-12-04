@@ -14,6 +14,7 @@ from journal.support.agent_token import AgentToken
 from journal.features.workers.support.usage_limit import UsageLimit
 from journal.features.workers.support.worker_branch import WorkerBranch
 from journal.features.workers.support.worker_chat import WorkerChat
+from journal.features.workers.support.worker_repository import WorkerRepository
 from journal.features.workers.support.worker_reports import WorkerReports
 from journal.support.actor import Actor
 from journal.models.worker import STALLED_START_END, Worker
@@ -337,7 +338,7 @@ class WorkerRunner:
     def inner_worktree(self, worker: Worker, name: str) -> bool:
         checkout, path, branch = self.branch.inner_checkout(worker, name), self.branch.folder(worker) / name, self.branch.name(worker)
         if (path / ".git").exists():
-            return True
+            return not self.branch.is_foreign(WorkerRepository(checkout, path, Path(name)))
         self.branch.worktree_list_pruned(checkout)
         if self.branch.git("rev-parse", "--verify", "-q", f"refs/heads/{branch}", cwd=checkout).returncode == 0:
             argv = (str(path), branch)

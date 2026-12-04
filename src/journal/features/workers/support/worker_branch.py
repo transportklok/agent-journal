@@ -151,7 +151,14 @@ class WorkerBranch:
     def repositories(self, worker: Worker) -> list[WorkerRepository]:
         folder = self.folder(worker)
         inner = [WorkerRepository(self.inner_checkout(worker, name), folder / name, Path(name)) for name in worker.repositories]
-        return [WorkerRepository(self.checkout(worker), folder, PROJECT_FOLDER), *inner]
+        return [WorkerRepository(self.checkout(worker), folder, PROJECT_FOLDER), *(repository for repository in inner if not self.is_foreign(repository))]
+
+    def is_foreign(self, repository: WorkerRepository) -> bool:
+        """Whether the worker's folder of the repository holds a repository of its own, such as a clone a command made there, rather than a worktree of the checkout."""
+        return repository.is_present and self.common_dir(repository.worktree) != self.common_dir(repository.checkout)
+
+    def common_dir(self, folder: Path) -> Path:
+        return Path(self.git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=folder).stdout.strip()).resolve()
 
     def tip(self, repository: WorkerRepository, worker: Worker) -> str:
         head = self.git("rev-parse", "HEAD", cwd=repository.worktree) if repository.is_present else None
@@ -200,7 +207,8 @@ class WorkerBranch:
         folder = self.folder(worker)
         if not folder.is_dir():
             return []
-        return [entry for name in self.inner_folders() if name not in worker.repositories and (folder / name).exists() for entry in self.unsaved(folder / name, name)]
+        own = {str(repository.folder) for repository in self.repositories(worker)}
+        return [entry for name in self.inner_folders() if name not in own and (folder / name).exists() for entry in self.unsaved(folder / name, name)]
 
     def unsaved(self, folder: Path, name: str) -> list[str]:
         """The uncommitted and untracked files of the repository at the folder and its commits on no remote branch; the folder itself when git cannot read it as a repository."""
@@ -439,7 +447,9 @@ class WorkerBranch:
         clashing = self.conflicts(folder)
         if outcome.returncode == 0 and not clashing:
             return self.rebuild(folder) if rebuilt else ""
-        return ", ".join(repository.path(path) for path in clashing.split(", ")) if clashing else f"the files of {repository.label()}"
+        if clashing:
+            return ", ".join(repository.path(path) for path in clashing.split(", "))
+        return f"no file of {repository.label()}, since git failed: {(outcome.stderr.strip().splitlines() or ['no reason'])[-1]}"
 
     def is_automatic_step(self, folder: Path, outcome: subprocess.CompletedProcess) -> bool:
         return outcome.returncode != 0 and self.is_rebasing(folder) and (self.is_built_clash(folder) or self.is_empty_step(folder))
