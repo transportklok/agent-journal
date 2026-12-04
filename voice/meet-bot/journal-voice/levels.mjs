@@ -41,6 +41,11 @@ export function secondsAbove(levels, thresholdDb) {
   return levels.filter((level) => level.db > thresholdDb).reduce((sum, level) => sum + level.until - level.seconds, 0);
 }
 
+/** Whether `pactl list short source-outputs` lists at least `count` recorders. */
+export function recordersListed(listing, count) {
+  return listing.split('\n').filter((line) => line.trim() !== '').length >= count;
+}
+
 /** A mono 16-bit PCM WAV holding a sine tone, for the self-test. */
 export function toneWav(seconds = 1, hertz = 440, rate = 48000, amplitude = 0.5) {
   const frames = Math.round(seconds * rate);
