@@ -1308,6 +1308,7 @@ tasks.loose_block_tasks = 5
 tasks.loose_block_minutes = 30
 messages.nudge_after = 5  (the user sets it)
 messages.hold_after = 10  (the user sets it)
+messages.hold_after_seconds = 60  (the user sets it)
 messages.hold_after_unread = 5  (the user sets it)
 messages.sweep_after = 10  (the user sets it)
 plans.testing = 'none'
@@ -1315,7 +1316,10 @@ plans.test_commands = 'pytest, journal suite'
 sequences.say_every = 10
 usage.check_minutes = 15
 workers.lockout_seconds = 30
+workers.orchestrator_hands_off = True  (the user sets it)
 workers.memory_warning_megabytes = 4096
+workers.memory_floor_mb = 0
+workers.refused_commits = 
 workers.memory_limit_megabytes = 8192
 workers.memory_total_megabytes = 16384
 workers.write_block_minutes = 15
@@ -1386,6 +1390,7 @@ workers.auto_dispatch = False  (the user sets it)
 workers.auto_dispatch_most = 0
 workers.auto_dispatch_grace_seconds = 0
 workers.auto_dispatch_unqueue = False
+workers.auto_dispatch_unqueue_running = False
 workers.next_at_clock_out = False  (the user sets it)
 workers.digest_seconds = 0
 workers.most_subagents = 5
@@ -1720,6 +1725,7 @@ messages.tags_run_nothing  [messages]  tags run nothing any more. reply with `jo
 messages.the_user_reacted  [messages]  the user put {{emoji}} on message {{n}}. act on it if it asks for something; never mention it
 messages.tools_held_soon_until_answered  [messages]  reply to message {{messages|cap=70}}; tool calls wait after {{count}} more
 messages.tools_held_until_answered  [messages]  answer or react to message {{messages|cap=60}}; tool calls wait until you do
+messages.tools_held_until_read  [messages]  read message {{messages|cap=40}} first: `journal message read <n>`. tool calls wait until you do
 messages.unread_messages_to_read  [messages]  {{count}} messages unread: `journal message unread`
 messages.write_held_until_read  [messages]  {{count}} unread messages. run `journal message unread` before any other write
 messages.writes_held_soon_until_read  [messages]  read message {{messages|cap=48}} with `journal message unread`; writes wait after {{count}} more
@@ -1823,7 +1829,7 @@ tasks.check_the_blocked_tasks  [tasks]  tasks {{tasks|cap=30}} are blocked. `jou
 tasks.check_the_wait  [tasks]  you have waited {{minutes}} minutes on {{what|cap=31}}. read its latest lines and check it does what you expect
 tasks.closed_by_commit  [tasks]  commit {{sha}} closed {{tasks|cap=89}}
 tasks.deferred_work_is_a_task  [tasks]  you deferred work in words. file it with `journal task create "<title>" --brief "<what and where to start>"`
-tasks.fix_the_broken_wait  [tasks]  {{waits}}. fix it with `journal task block <n> --until "<command>"`, or `journal task unblock <n>`
+tasks.fix_the_broken_wait  [tasks]  {{waits|cap=90}}. fix it with `journal task block <n> --until "<command>"`, or `journal task unblock <n>`
 tasks.give_tasks_their_priority  [tasks]  tasks {{tasks|cap=13}} need a priority: `journal task edit <n> --priority <level>`, or `journal task priorities confirm`
 tasks.log_first_at_stop  [tasks]  {{name}}, {{logged}}. log it first: {{log_command}} "<status>"
 tasks.log_where_it_stands  [tasks]  {{edits}} edits since you logged {{name|cap=33}}. log where it stands: {{log}} "<where it stands>"
@@ -1872,6 +1878,7 @@ workers.clock_out_due  [workers]  you have not clocked out of task {{task}}. `jo
 workers.clocked_out_work_waits  [workers]  {{workers|cap=16}} clocked out. check each point with `journal worker check <n> <point>`, then `journal worker merge <n>`
 workers.could_it_be_reused  [workers]  if worker {{n}} can do this, run `journal worker send {{n}} "<job>"`; if not, repeat the command with `--why "<why>"`
 workers.delegate_the_task  [workers]  you orchestrate but do {{name|cap=38}} yourself. give it to a worker with journal worker dispatch
+workers.ended_work_waits  [workers]  {{count}} workers ended without clocking out: {{numbers|cap=40}}. resend each: `journal worker send <n> "<job>"`, or release it
 workers.file_is_the_workers  [workers]  that file is in worker {{n}}'s worktree. `journal worker send {{n}} "<job>"`, or wait for its report and merge
 workers.finished_work_waits  [workers]  {{count}} finished workers wait on you: {{numbers|cap=60}}. decide each now through checker subagents: merge, send back or release
 workers.make_the_wait_a_block  [workers]  block instead of waiting: `journal task block <n> --on task:<m>` or `journal task block <n> --until '<command>'`
@@ -1883,11 +1890,14 @@ workers.now_orchestrating  [workers]  you are now the orchestrator. `journal mod
 workers.now_solo  [workers]  you are now the solo worker. `journal mode show` prints what the mode asks
 workers.open_todos  [workers]  {{count}} to-dos open: {{items|cap=34}}. finish them, or say why in `journal clock-out "<report>"`
 workers.orchestrate  [workers]  {{count}} tasks open; next: {{tasks|cap=26}}. dispatch a worker on each you can with journal worker dispatch
+workers.orchestrator_asks_for_helpers_on_a_secret  [workers]  if a worker could not use secret {{secret}}, ask the user to let helpers have it. Secrets page
 workers.orchestrator_check_worker  [workers]  worker {{n}} has waited {{minutes}} minutes, too long. check it now
 workers.orchestrator_clear_oldest  [workers]  the worker queue has been high for {{minutes}} minutes. clear worker {{n}}, the oldest, first
 workers.orchestrator_dispatched_under_load  [workers]  the worker queue is high and worker {{n}} waits. check and merge it next
+workers.orchestrator_does_nothing_itself  [workers]  the orchestrator does nothing itself: a task goes to a worker, any other job to a subagent
 workers.orchestrator_hand_out  [workers]  hand out more of the work. {{handout}}
 workers.orchestrator_queue_more  [workers]  workers report every {{tasks|cap=21}} merges. queue more: `journal worker queue {{n}} <task> <task>`
+workers.orchestrator_subagents_in_background  [workers]  the journal runs your subagent in the background: its result comes when it ends
 workers.own_output_ended  [workers]  output {{n}} ended with code {{status}}. read it with `journal output read {{n}} --summary`
 workers.own_output_running  [workers]  output {{n}} still runs and ends when you stop. wait for it, then stop
 workers.place_closed  [workers]  your load stayed at {{rho}} for {{minutes}} minutes: one place fewer, {{places|cap=28}} workers out at once
@@ -1932,7 +1942,7 @@ workers.worker_uses_much_memory  [workers]  worker {{n}} uses {{megabytes}} MB, 
 workers.worker_waits_for_the_usage_limit  [workers]  worker {{n}} stopped at the usage limit; it resumes by itself at {{at}}
 workers.workers_only_edit  [workers]  a worker only reads, searches and edits, not {{command|cap=24}}. queue tests and builds with the journal
 workers.worktree_being_rebased  [workers]  the journal is rebasing your worktree; writes wait until it is done. wait a moment, then write again
-291 nudges
+296 nudges
 
 $ agent: journal worker list
 exit 0
