@@ -15,7 +15,7 @@ pulseaudio --system --daemonize=yes --disallow-exit --exit-idle-time=-1 --log-ta
   -L "module-native-protocol-unix auth-anonymous=1 socket=/var/run/pulse/native" \
   -L "module-null-sink sink_name=meet_in sink_properties=device.description=Journal_Voice_Speaker" \
   -L "module-null-sink sink_name=voice_out sink_properties=device.description=Journal_Voice_Output" \
-  -L "module-remap-source master=voice_out.monitor source_name=voice_mic source_properties=device.description=Journal_Voice_Microphone"
+  -L "module-virtual-source master=voice_out.monitor source_name=voice_mic source_properties=device.description=Journal_Voice_Microphone"
 for _ in $(seq 1 40); do pactl info >/dev/null 2>&1 && break; sleep 0.25; done
 pactl set-default-sink meet_in
 pactl set-default-source voice_mic
