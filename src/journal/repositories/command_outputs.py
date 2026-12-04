@@ -158,5 +158,8 @@ class CommandOutputs(ScopedRepository[CommandOutput]):
             return False
         return Heartbeat(folder).is_running(self.time_source.seconds(), folder.stat().st_mtime)
 
+    def stored_folders(self) -> set[str]:
+        return {output.folder for output in self.selected_globally(self.query())}
+
     def surplus(self, stored: int) -> list[CommandOutput]:
         return list(reversed(self.selected_globally(self.query().order_descending("id").offset(stored))))

@@ -1,3 +1,4 @@
+import os
 import re
 import threading
 import time
@@ -6,17 +7,45 @@ from types import SimpleNamespace
 
 from journal.db.row_cache import RowCache
 from journal.features.workers.jobs.worker_watch import RESUME_BATCH, RESUME_PACE_SECONDS, WorkerWatch
+from journal.features.health.jobs.runtime_trim import RuntimeTrim
 from journal.support.hook_timings import HookTimings
 from tests.test_server import boot, call, server  # noqa: F401
 
 
-def test_a_hook_line_names_its_stages_and_a_slow_one_the_threads(monkeypatch):
-    timings = HookTimings()
+def test_a_hook_line_names_its_stages_and_a_slow_one_the_threads(tmp_path):
+    timings = HookTimings(SimpleNamespace(home=tmp_path))
     quick = timings.line("claude", "PreToolUse", 200, 100.000, 100.004, 100.006, 100.020)
     assert re.match(r"\d{4}-\d\d-\d\dT[\d:.]+\+00:00 hook agent=claude type=PreToolUse status=200 total=20ms before_read=4ms wait=2ms handling=14ms$", quick), quick
     with timings.in_flight():
         slow = timings.line("claude", "Stop", 200, 100.0, 100.1, 101.5, 102.0)
-    assert slow.endswith("total=2000ms before_read=100ms wait=1400ms handling=500ms SLOW in_flight=1 threads=%d" % threading.active_count()), slow
+    assert slow.endswith("total=2000ms before_read=100ms wait=1400ms handling=500ms SLOW in_flight=1 threads=%d busy=none" % threading.active_count()), slow
+
+
+def test_a_request_over_a_second_is_logged_with_its_path_and_the_work_running_then(tmp_path, capsys):
+    timings = HookTimings(SimpleNamespace(home=tmp_path))
+    timings.slow("GET", "/journal/quick", 200, 0.2)
+    assert not (tmp_path / "runtime" / "slow-requests.log").exists(), "a quick request writes nothing"
+    with timings.busy("merge"), timings.busy("check"):
+        timings.slow("POST", "/hooks/claude", 200, 2.5)
+    assert timings.busy_names() == "none"
+    written = (tmp_path / "runtime" / "slow-requests.log").read_text().splitlines()
+    assert len(written) == 1 and "SLOW POST /hooks/claude status=200 total=2500ms" in written[0] and written[0].endswith("busy=check,merge"), written
+    assert written[0] in capsys.readouterr().err
+
+
+def test_the_runtime_trim_removes_old_agent_files_and_unnamed_output_folders(tmp_path):
+    runtime = tmp_path / "runtime"
+    for folder in ("workers", "outputs/kept", "outputs/orphan", "outputs/fresh"):
+        (runtime / folder).mkdir(parents=True)
+    (runtime / "workers" / "1.out").write_text("old")
+    (runtime / "workers" / "2.out").write_text("new")
+    for path in (runtime / "workers" / "1.out", runtime / "outputs" / "kept", runtime / "outputs" / "orphan"):
+        os.utime(path, (1000.0, 1000.0))
+    outputs = SimpleNamespace(stored_folders=lambda: {str(runtime / "outputs" / "kept")})
+    now = time.time()
+    RuntimeTrim(SimpleNamespace(home=tmp_path), outputs).tick(now)
+    assert not (runtime / "workers" / "1.out").exists() and (runtime / "workers" / "2.out").exists()
+    assert (runtime / "outputs" / "kept").exists() and (runtime / "outputs" / "fresh").exists() and not (runtime / "outputs" / "orphan").exists()
 
 
 def test_every_hook_request_writes_one_line_to_the_log(server, capsys):  # noqa: F811
