@@ -5,6 +5,7 @@ from journal.features.faults.support.request_time_recorder import RequestTimeRec
 
 from journal.support.rejection import Rejection
 from journal.support.missing_row import MissingRow
+from journal.http.support.answer_cache import AnswerCache
 from journal.http.support.file_response import FileResponse
 from journal.http.support.request import Request
 from journal.features.faults.support.stall_watch import StallWatch
@@ -19,8 +20,8 @@ from journal.repositories.scope import Scope
 class Router:
     """Finds the route a request takes and answers it inside the environment the request names, or in none for an unscoped route."""
 
-    def __init__(self, scope: Scope, presence: ViewerPresence, recorder: RequestTimeRecorder, stalls: StallWatch, projects: ProjectCheck) -> None:
-        self.projects = projects
+    def __init__(self, scope: Scope, presence: ViewerPresence, recorder: RequestTimeRecorder, stalls: StallWatch, projects: ProjectCheck, answers: AnswerCache) -> None:
+        self.projects, self.answers = projects, answers
         self.scope, self.presence, self.recorder, self.stalls = scope, presence, recorder, stalls
         self.routes: list[Route] = []
 
@@ -29,6 +30,9 @@ class Router:
 
     def post(self, path: str, handler: Handler) -> None:
         self.routes.append(Route("POST", path, handler))
+
+    def get_cached(self, path: str, handler: Handler, tables: tuple[str, ...]) -> None:
+        self.routes.append(Route("GET", path, handler, cached=True, cache_tables=tables))
 
     def get_unscoped(self, path: str, handler: Handler) -> None:
         self.routes.append(Route("GET", path, handler, scoped=False))
@@ -65,7 +69,7 @@ class Router:
                 timer = self.recorder.begin(request.request_at)
                 self.stalls.begin(f"{request.method} {request.measured_path()}")
                 try:
-                    answer = route.handler(request.with_params({name: unquote(value) for name, value in params.items()}))
+                    answer = self.answered(route, request.with_params({name: unquote(value) for name, value in params.items()}))
                 finally:
                     self.stalls.end()
                 self.recorder.measured(request.method, request.measured_path(), timer.wall_ms())
@@ -74,3 +78,9 @@ class Router:
             return Response.refused(str(refused))
         except MissingRow as missing:
             return Response.missing(missing)
+
+    def answered(self, route: Route, request: Request) -> Answer:
+        if not route.cached:
+            return route.handler(request)
+        key = (request.path, tuple(sorted(request.query.items())), self.scope.id, request.actor.actor_type, request.actor.id)
+        return self.answers.answer(key, route.cache_tables, lambda: route.handler(request))

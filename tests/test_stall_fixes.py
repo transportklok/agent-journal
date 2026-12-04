@@ -9,20 +9,21 @@ from journal.db.row_cache import RowCache
 from journal.features.workers.jobs.worker_watch import RESUME_BATCH, RESUME_PACE_SECONDS, WorkerWatch
 from journal.features.health.jobs.runtime_trim import RuntimeTrim
 from journal.support.hook_timings import HookTimings
+from journal.support.request_lanes import RequestLanes
 from tests.test_server import boot, call, server  # noqa: F401
 
 
 def test_a_hook_line_names_its_stages_and_a_slow_one_the_threads(tmp_path):
-    timings = HookTimings(SimpleNamespace(home=tmp_path))
+    timings = HookTimings(SimpleNamespace(home=tmp_path), RequestLanes())
     quick = timings.line("claude", "PreToolUse", 200, 100.000, 100.004, 100.006, 100.020)
     assert re.match(r"\d{4}-\d\d-\d\dT[\d:.]+\+00:00 hook agent=claude type=PreToolUse status=200 total=20ms before_read=4ms wait=2ms handling=14ms$", quick), quick
-    with timings.in_flight():
+    with timings.lanes.hook():
         slow = timings.line("claude", "Stop", 200, 100.0, 100.1, 101.5, 102.0)
     assert slow.endswith("total=2000ms before_read=100ms wait=1400ms handling=500ms SLOW in_flight=1 threads=%d busy=none" % threading.active_count()), slow
 
 
 def test_a_request_over_a_second_is_logged_with_its_path_and_the_work_running_then(tmp_path, capsys):
-    timings = HookTimings(SimpleNamespace(home=tmp_path))
+    timings = HookTimings(SimpleNamespace(home=tmp_path), RequestLanes())
     timings.slow("GET", "/journal/quick", 200, 0.2)
     assert not (tmp_path / "runtime" / "slow-requests.log").exists(), "a quick request writes nothing"
     with timings.busy("merge"), timings.busy("check"):

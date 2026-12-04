@@ -11,6 +11,7 @@ from journal.support.actor import Actor
 from journal.http.support.request_faults import RequestFaults
 from journal.support.fault_log import FaultLog
 from journal.support.hook_timings import HookTimings
+from journal.support.request_lanes import RequestLanes
 from journal.http.support.request_reading import RequestReading
 from journal.support.response import Response
 from journal.http.router import Router
@@ -34,6 +35,7 @@ class Handler(PooledHandler):
     faults: RequestFaults
     fault_log: FaultLog
     timings: HookTimings
+    lanes: RequestLanes
 
     def do_GET(self) -> None:
         self.began = time.time()
@@ -42,7 +44,7 @@ class Handler(PooledHandler):
         request = self._counted_request()
         if not request.path.startswith(("/journal/", "/hooks/", "/cli")) and self.router.matched(request) is None and (rows := self.static.serve(request.path)):
             return self._file(rows)
-        self._answer(self._dispatched(request))
+        self._answer(self._viewed(request) if request.path.startswith("/journal/") else self._dispatched(request))
 
     def do_POST(self) -> None:
         self.began = time.time()
@@ -52,11 +54,15 @@ class Handler(PooledHandler):
         self._answer(self._timed(request) if request.path.startswith("/hooks/") else self._dispatched(request))
 
     def _timed(self, request: Request):
-        with self.timings.in_flight():
+        with self.lanes.hook():
             handled_at = time.time()
             answer = self._dispatched(request)
         self.timings.written(request.path.rsplit("/", 1)[-1], str(request.body.get("hook_event_name", "")), getattr(answer, "status", 0), request.request_at, request.arrived_at, handled_at)
         return answer
+
+    def _viewed(self, request: Request):
+        with self.lanes.viewer():
+            return self._dispatched(request)
 
     # a page on another site can make the browser post here with the user's login, so a write the browser marks as
     # coming from elsewhere is refused; the journal's own commands send no Origin and pass

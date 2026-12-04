@@ -8,6 +8,7 @@ from journal.http.support.identity import Identity
 from journal.http.support.request_faults import RequestFaults
 from journal.support.fault_log import FaultLog
 from journal.support.hook_timings import HookTimings
+from journal.support.request_lanes import RequestLanes
 from journal.http.router import Router
 from journal.http.static_files import StaticFiles
 from journal.http.threading_server import ThreadingServer
@@ -17,9 +18,9 @@ from journal.sync.sync_secret import SyncSecret
 class Server:
     """One process, one port; every request is answered on a thread of its own. The port it got is written where the hook script reads it, and removed when it stops only while the file still names that port."""
 
-    def __init__(self, config: Config, router: Router, identity: Identity, static: StaticFiles, database: Connection, lifecycle: Lifecycle, secret: SyncSecret, faults: RequestFaults, fault_log: FaultLog, timings: HookTimings) -> None:
+    def __init__(self, config: Config, router: Router, identity: Identity, static: StaticFiles, database: Connection, lifecycle: Lifecycle, secret: SyncSecret, faults: RequestFaults, fault_log: FaultLog, timings: HookTimings, lanes: RequestLanes) -> None:
         self.config, self.router, self.identity, self.static, self.database, self.lifecycle = config, router, identity, static, database, lifecycle
-        self.faults, self.fault_log, self.timings = faults, fault_log, timings
+        self.faults, self.fault_log, self.timings, self.lanes = faults, fault_log, timings, lanes
         self.secret = secret
         self._bound: list[ThreadingServer] = []
         self._thread = threading.Thread(target=lambda: self._bound[0].serve_requests(), name="http", daemon=True)
@@ -51,7 +52,7 @@ class Server:
         return self.config.port_file.is_file() and self.config.port_file.read_text().strip() == str(self.port)
 
     def _build(self) -> ThreadingServer:
-        bound = type("BoundHandler", (Handler,), {"router": self.router, "identity": self.identity, "static": self.static, "database": self.database, "lifecycle": self.lifecycle, "faults": self.faults, "fault_log": self.fault_log, "timings": self.timings})
+        bound = type("BoundHandler", (Handler,), {"router": self.router, "identity": self.identity, "static": self.static, "database": self.database, "lifecycle": self.lifecycle, "faults": self.faults, "fault_log": self.fault_log, "timings": self.timings, "lanes": self.lanes})
         return self._bind(bound)
 
     def _bind(self, handler: type[Handler]) -> ThreadingServer:
