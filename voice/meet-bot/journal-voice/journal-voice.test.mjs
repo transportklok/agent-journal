@@ -5,6 +5,7 @@ import { pagePhase, StateLog, othersIn, Attendance } from './phase.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import { askJournal, NO_ANSWER } from './journal-ask.mjs';
+import { requestPresenting, takeRequest, pageUrl } from './presenting.mjs';
 import { wavLevels, loudestBetween, secondsAbove, toneWav, silenceWav, percentile, recordersListed, FLOOR_DB } from './levels.mjs';
 
 const look = (text, inCall = false, closed = false) => ({ text, inCall, closed });
@@ -189,4 +190,16 @@ test('a stop that throws still counts the session as closed', async () => {
   await live.open();
   await live.close('meeting-ended');
   assert.equal(live.isOpen(), false);
+});
+
+test('asking to see a Journal page leaves a request to present it, a request to stop ends it, and an unknown page is refused', () => {
+  const io = fs.mkdtempSync(`${os.tmpdir()}/gl-io-`);
+  assert.equal(requestPresenting(io, { page: 'tasks' }), "Presenting the Journal's tasks page now.");
+  assert.deepEqual(takeRequest(io), { page: 'tasks' });
+  assert.equal(takeRequest(io), undefined);
+  requestPresenting(io, {});
+  assert.deepEqual(takeRequest(io), {});
+  assert.match(requestPresenting(io, { page: 'secrets' }), /no Journal page called secrets/);
+  assert.equal(takeRequest(io), undefined);
+  assert.equal(pageUrl('http://127.0.0.1:8421/', 'plans'), 'http://127.0.0.1:8421/#/plans');
 });

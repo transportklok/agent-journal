@@ -6,4 +6,4 @@ class MeetLoginExpired(Rejection):
 
     @classmethod
     def told(cls, description: str) -> "MeetLoginExpired":
-        return cls(f"the Google login for Meet has expired ({description}): sign admin@ in again and store the new refresh token as the secret MEET_OAUTH_REFRESH_TOKEN")
+        return cls(f"the Google login for Meet has expired ({description}): log in again on the Secrets page as admin@, so the secret MEET_OAUTH_REFRESH_TOKEN holds a new refresh token")

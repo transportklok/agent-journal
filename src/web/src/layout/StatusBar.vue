@@ -18,6 +18,7 @@ import WaitMark from "../kit/WaitMark.vue";
 import WaitingPanel from "../chat/WaitingPanel.vue";
 import {useWaiting} from "../composables/waiting.js";
 import Btn from "../kit/Btn.vue";
+import CallButton from "./CallButton.vue";
 import Icon from "../kit/Icon.vue";
 import Toast from "../kit/Toast.vue";
 import {peek, route} from "../route.js";
@@ -255,6 +256,9 @@ watch(line, (now, before) => (was.value = before || ""));
         </template>
         <span class="statusbar-tools">
             <span class="statusbar-agentset">
+                <template v-if="running">
+                    <CallButton @failed="(e) => (toast = {text: e.message})" />
+                </template>
                 <template v-if="fitness">
                     <button
                         type="button"

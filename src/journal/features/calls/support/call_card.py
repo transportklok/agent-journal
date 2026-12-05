@@ -23,6 +23,14 @@ class CallCard:
         return card.with_(text=f"Journal Voice call: {CallState.FAILED.said()}: {reason}", data={**card.data, "state": CallState.FAILED})
 
     @staticmethod
+    def login_expired(card: Message, reason: str) -> Message:
+        return card.with_(text=f"Journal Voice call: {reason}", data={**card.data, "state": CallState.LOGIN_EXPIRED})
+
+    @staticmethod
+    def state(card: Message) -> CallState:
+        return CallState(card.data.get("state", CallState.CREATING))
+
+    @staticmethod
     def moved(card: Message, state: CallState) -> Message:
         return card.with_(text=f"Journal Voice call {card.data.get('meeting_uri', '')}: {state.said()}", data={**card.data, "state": state, "states": [*card.data.get("states", []), state]})
 
