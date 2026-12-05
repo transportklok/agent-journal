@@ -89,3 +89,13 @@ test('a delegated question the journal does not answer in time is said to be pas
   const io = fs.mkdtempSync(`${os.tmpdir()}/gl-io-`);
   assert.equal(await askJournal(io, 'call_2', 'Who is on call?', 50, 10), NO_ANSWER);
 });
+
+test("Google refusing the bot ('You can't join this video call') is told as denied, not as a call that ended", () => {
+  assert.equal(pagePhase(look("You can't join this video call. Return to home screen. Your meeting is safe")), 'denied');
+});
+
+test('a signed-in profile that reaches Meet as a guest is told as an expired login and ends there', () => {
+  const states = new StateLog();
+  const seen = ['unknown', 'login-expired', 'lobby', 'in-call'].flatMap((p) => states.observe(p));
+  assert.deepEqual(seen, ['login_expired', 'ended']);
+});

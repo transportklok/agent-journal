@@ -43,3 +43,13 @@ read-only: a change asked for in a call goes through the journal's normal workfl
 without a meeting: espeak-ng asks overview questions into `meet_in`, then a deeper one that makes the bot call `ask_journal`;
 it writes `roundtrip.json` (each question, what the bot said, the tool calls and the main agent's answer) and
 `roundtrip-bot.wav`. `ASK_JOURNAL_SECONDS` (120) is how long the bot waits for the main agent's reply.
+
+## A call from the journal
+
+`host/call.sh <request> [image]` asks the journal for the request's Meet (`journal call start --request <key>`): the first
+time the journal creates it as admin@ through the Meet REST API (`spaces.create`, OAuth refresh token in the secrets
+`MEET_OAUTH_CLIENT_ID`, `MEET_OAUTH_CLIENT_SECRET`, `MEET_OAUTH_REFRESH_TOKEN`), and every repeat of the same request gets
+the same Meet. It then starts the bot in it beside `exchange.sh`, `questions.sh` and `host/states.sh`, which records each
+state the bot prints on the journal's call (`journal call state <call> <state>`). `lobby` means the bot is waiting to be
+let in; `login_expired` means the signed-in profile reached Meet as a guest, so the bot leaves instead of knocking and
+admin@ must sign it in again (`signin`); `denied` means Meet refused it. `EXPECT_SIGNED_IN=0` lets a guest knock.

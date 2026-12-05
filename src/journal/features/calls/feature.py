@@ -8,4 +8,4 @@ class Calls(Feature):
     title = "Calls with Journal Voice"
     help = "Journal Voice answers in a call from a briefing of the journal, and asks the main agent by a message what the briefing does not answer."
     commands = (CallCommand,)
-    options = (CallsOptions.RECENT_DAYS,)
+    options = (CallsOptions.RECENT_DAYS, CallsOptions.MEET_API, CallsOptions.OAUTH_TOKEN_URL)

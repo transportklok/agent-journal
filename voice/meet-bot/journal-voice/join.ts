@@ -105,6 +105,11 @@ async function say(): Promise<void> {
 
 await bot.join({ camera: false, microphone: true });
 console.log(JSON.stringify({ upstream_status: bot.record.status, error: bot.record.error ?? null }));
+// A signed-in profile never sees the guest name field: reaching it means the Google login expired, so the bot leaves
+// at once and says so instead of knocking as a guest.
+if (process.env.EXPECT_SIGNED_IN !== '0' && bot.getLogs().some((entry: { message: string }) => entry.message === 'Filled guest name')) {
+  await observe('login-expired');
+}
 
 while (bot.record.status !== 'failed' && !states.has('ended')) {
   await bot.pressJoin();

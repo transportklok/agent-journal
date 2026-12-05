@@ -134,6 +134,11 @@ class Messages(ScopedRepository[Message]):
     def posted(self, message: Message, actor: Actor) -> Message:
         return self.recorded(message.arrived(), actor)
 
+    def reserved(self, message: Message, actor: Actor) -> tuple[Message, bool]:
+        with self.writing():
+            prior = self.sent_with(message.idempotency)
+            return (prior[0], False) if prior else (self.save(message, actor), True)
+
     def recorded(self, message: Message, actor: Actor) -> Message:
         with self.writing():
             prior = self.sent_with(message.idempotency) if message.idempotency else []

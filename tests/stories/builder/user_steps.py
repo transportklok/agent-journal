@@ -14,6 +14,7 @@ from sync_server.team_server import TeamServer
 from journal.http.controllers.settings import FEATURES
 from tests.full_project import MAIN
 from tests.in_process import answered, get_answer, posted
+from tests.stories.builder.meet_stand_in import MeetStandIn
 from tests.stories.builder.step_result import StepResult
 
 
@@ -92,6 +93,12 @@ class UserSteps:
         assert not refused, f"the library setup was refused: {refused}"
         self.observed("a library holds a sequence imported here", None, None)
         return sequence
+
+    def google_meet_answers(self) -> MeetStandIn:
+        stand_in = MeetStandIn()
+        self.closers.append(stand_in.close)
+        self.observed("Google's OAuth and Meet API answer", None, None)
+        return stand_in
 
     def library_server_stops(self) -> StepResult:
         self.closers.pop()()
