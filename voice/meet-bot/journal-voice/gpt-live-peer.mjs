@@ -2,12 +2,15 @@
 // the bot's microphone (voice_out). The API key is never here: the offer goes to IO_DIR/body.json, the host posts it with
 // the key (host/exchange.sh), which adds the journal's briefing to the instructions, and puts the answer in IO_DIR/answer.sdp.
 import fs from 'node:fs';
+import { ToolBudget } from './live-session.mjs';
 import { chromium } from 'playwright';
 import { askJournal } from './journal-ask.mjs';
 import { PAGES, requestPresenting } from './presenting.mjs';
 
 const MODEL = process.env.GPT_LIVE_MODEL ?? 'gpt-live-1.1';
 const briefing = fs.readFileSync(new URL('./briefing.md', import.meta.url), 'utf8');
+const MAX_TOOL_CALLS = Number(process.env.GPT_LIVE_MAX_TOOL_CALLS ?? '8');
+const TOOL_BUDGET_SPENT = 'No more lookups in this call. Answer from your briefing.';
 
 /** Starts the session; resolves to { send, stop } once the answer is applied. `log` receives every event. */
 export async function startGptLive(ioDir, log) {
@@ -17,9 +20,18 @@ export async function startGptLive(ioDir, log) {
     env: { ...process.env, PULSE_SOURCE: 'meet_in.monitor', PULSE_SINK: 'voice_out' },
     args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
   });
+  return connect(browser, ioDir, log).catch(async (error) => {
+    await browser.close().catch(() => {});
+    throw error;
+  });
+}
+
+/** Opens the WebRTC session in the browser's page through the host exchange; the caller closes the browser when it fails. */
+async function connect(browser, ioDir, log) {
   const context = await browser.newContext();
   await context.grantPermissions(['microphone']);
   const page = await context.newPage();
+  const tools = new ToolBudget(MAX_TOOL_CALLS);
   await page.route('http://localhost/**', (route) => route.fulfill({ contentType: 'text/html', body: '<audio id=out autoplay></audio>' }));
   await page.goto('http://localhost/');
 
@@ -29,6 +41,12 @@ export async function startGptLive(ioDir, log) {
     const done = event.type === 'response.event' ? event.event : undefined;
     if (done?.type === 'response.output_item.done' && done.item?.type === 'function_call') {
       log({ event: 'tool_call', name: done.item.name, arguments: done.item.arguments });
+      // Each answered call starts another delegated response; past the budget the call is answered without starting one.
+      if (!tools.take()) {
+        log({ event: 'tool_budget_spent', call_id: done.item.call_id });
+        send({ type: 'response.item.create', item: { type: 'function_call_output', call_id: done.item.call_id, output: TOOL_BUDGET_SPENT } });
+        return;
+      }
       const args = JSON.parse(done.item.arguments || '{}');
       const output = done.item.name === 'present_journal' ? requestPresenting(ioDir, { page: args.page })
         : done.item.name === 'stop_presenting' ? requestPresenting(ioDir, {})
@@ -122,5 +140,10 @@ export async function startGptLive(ioDir, log) {
   function send(event) {
     return page.evaluate((text) => window.dc.readyState === 'open' && window.dc.send(text), JSON.stringify(event));
   }
-  return { send, stop: () => browser.close() };
+  /** Hangs up the peer connection, which ends the paid session at once, then closes its Chrome. */
+  async function stop() {
+    await page.evaluate(() => window.pc.close()).catch(() => {});
+    await browser.close().catch(() => {});
+  }
+  return { send, stop };
 }

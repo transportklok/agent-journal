@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { startGptLive } from './gpt-live-peer.mjs';
+import { stopOnEveryExit } from './live-session.mjs';
 
 const run = promisify(execFile);
 const out = process.env.OUT_DIR ?? '/out';
@@ -34,7 +35,10 @@ async function until(condition, seconds) {
   for (let waited = 0; waited < seconds * 1000 && !condition(); waited += 500) await new Promise((resolve) => setTimeout(resolve, 500));
 }
 
-const peer = await startGptLive('/gl-io', (event) => {
+let peer;
+// A scripted session has no meeting to end it, so it is capped and closed on a signal or an error too.
+stopOnEveryExit(() => peer?.stop(), Number(process.env.GPT_LIVE_TEST_SECONDS ?? '300') * 1000);
+peer = await startGptLive('/gl-io', (event) => {
   events.push({ ...event, t: Date.now() });
   console.log(JSON.stringify({ event: event.event, ...(event.event.startsWith('tool') ? event : {}) }));
 });
