@@ -1,0 +1,21 @@
+#!/bin/sh
+# Host side of the GPT-Live session: takes the offer the container writes to /gl-io/body.json, posts it to /v1/live/sessions
+# with secret 78 handed to curl alone, and puts the SDP answer in /gl-io/answer.sdp of the container. The key never enters
+# the container. Usage: exchange.sh <container>; serves each new offer until stopped.
+c=${1:?usage: exchange.sh <container>}
+work=$(mktemp -d)
+while :; do
+  until docker exec "$c" test -s /gl-io/body.json 2>/dev/null; do sleep 0.3; done
+  docker exec "$c" sh -c 'cat /gl-io/body.json && rm /gl-io/body.json' > "$work/body.json"
+  journal secret run 78 --stdin "header = \"Authorization: Bearer {key}\"
+header = \"Content-Type: application/json\"
+data-binary = \"@$work/body.json\"" -- curl -s -K - https://api.openai.com/v1/live/sessions -o "$work/response.json"
+  if python3 -c "
+import json,sys
+r=json.load(open('$work/response.json'))
+if 'transport' not in r: print('exchange failed:',json.dumps(r)[:800],file=sys.stderr); sys.exit(1)
+open('$work/answer.sdp','w').write(r['transport']['sdp'])
+print('session',r.get('session',{}).get('id'))"; then
+    docker exec -i "$c" sh -c 'cat > /gl-io/answer.tmp && mv /gl-io/answer.tmp /gl-io/answer.sdp' < "$work/answer.sdp"
+  fi
+done

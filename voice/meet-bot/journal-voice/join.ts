@@ -5,6 +5,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
 import { MeetBot } from '../src/bot/MeetBot.js';
 import { pagePhase, StateLog } from './phase.mjs';
+import { startGptLive } from './gpt-live-peer.mjs';
 import { wavLevels, loudestBetween, secondsAbove, silenceWav } from './levels.mjs';
 
 const run = promisify(execFile);
@@ -80,6 +81,7 @@ const spoke: { from: number; to: number }[] = [];
 let recorder: ChildProcess | undefined;
 let recordingStartedAt = 0;
 let nextSayAt = 0;
+let live: { stop: () => Promise<void> } | undefined;
 const deadline = Date.now() + maxSeconds * 1000;
 
 /** Records each state the phase moves the bot into: a line on stdout, a line in states.jsonl and a screenshot. */
@@ -113,6 +115,11 @@ while (bot.record.status !== 'failed' && !states.has('ended')) {
     nextSayAt = Date.now() + 3000;
     await bot.ensureMicrophoneEnabled().catch(() => {});
   }
+  if (process.env.GPT_LIVE === '1' && states.has('joined') && !live) {
+    await fs.mkdir('/gl-io', { recursive: true });
+    live = await startGptLive('/gl-io', (event: object) => fs.appendFile(`${out}/gpt-live-events.jsonl`, `${JSON.stringify({ ...event, t: Date.now() })}\n`));
+    console.log(JSON.stringify({ gpt_live: 'started' }));
+  }
   if (recorder && spoke.length < sayTimes && Date.now() >= nextSayAt) {
     await say();
     nextSayAt = Date.now() + sayGapSeconds * 1000;
@@ -129,6 +136,7 @@ while (bot.record.status !== 'failed' && !states.has('ended')) {
   await new Promise((resolve) => setTimeout(resolve, 1000));
 }
 
+await live?.stop();
 if (recorder && recorder.exitCode === null) {
   recorder.kill('SIGINT');
   await new Promise((resolve) => recorder!.once('exit', resolve));
