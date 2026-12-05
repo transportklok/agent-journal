@@ -45,29 +45,6 @@ export async function startGptLive(ioDir, log) {
     pc.ontrack = (e) => { document.getElementById('out').srcObject = e.streams[0]; };
     const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     pc.addTrack(mic.getAudioTracks()[0], mic);
-    // Anyone speaking in the meeting while the bot talks is an interruption: the bot's own voice never reaches this
-    // microphone, so the speaker is muted at once and comes back after 1.2 s of quiet; the model stops on its own meanwhile.
-    const audioContext = new AudioContext();
-    const analyser = audioContext.createAnalyser();
-    analyser.fftSize = 512;
-    audioContext.createMediaStreamSource(mic).connect(analyser);
-    const samples = new Float32Array(analyser.fftSize);
-    let lastLoud = 0;
-    let loudSince = 0;
-    setInterval(() => {
-      analyser.getFloatTimeDomainData(samples);
-      const rms = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
-      const out = document.getElementById('out');
-      const now = performance.now();
-      if (rms > 0.03) {
-        lastLoud = now;
-        loudSince = loudSince || now;
-        if (!out.muted && now - loudSince > 150) { out.muted = true; window.glState('ducked'); }
-      } else {
-        loudSince = 0;
-        if (out.muted && now - lastLoud > 700) out.muted = false;
-      }
-    }, 10);
     setInterval(async () => {
       const stats = await pc.getStats();
       stats.forEach((r) => {
