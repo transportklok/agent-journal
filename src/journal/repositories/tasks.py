@@ -146,6 +146,12 @@ class Tasks(ScopedRepository[Task]):
     def agent_started(self) -> list[Task]:
         return self.selected(self.query().filter(state=TaskState.STARTED, delegated=False).order("id"))
 
+    def started_tasks(self) -> list[Task]:
+        return self.selected(self.query().filter(state=TaskState.STARTED).order("id"))
+
+    def completed_since(self, time: datetime, last: int) -> list[Task]:
+        return self.selected(self.query().filter(state=TaskState.COMPLETED).filter_greater_equal("completed_at", time).order_descending("id").limit(last))
+
     def other_started_tasks(self, current: Task | None) -> list[Task]:
         return [task for task in self.agent_started() if current is None or task.id != current.id]
 

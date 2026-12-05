@@ -28,3 +28,28 @@ Its settings: `MEET_URL`, `BOT_DISPLAY_NAME` (Journal Voice), `MAX_SECONDS` (600
 `signin` runs a plain Chrome, not driven by any program, on the profile in `/app/tmp/profiles`, shown at
 `http://<host>:6080/vnc.html` behind `VNC_PASSWORD`. Sign in there once as the bot's own Google account; `join` then uses
 that profile and joins as that account. Without a signed-in profile it joins as a guest someone in the call admits.
+
+## The journal on the host
+
+`host/exchange.sh <container>` posts each session offer with the key and adds `journal call briefing` to its instructions:
+4 to 5 pages built from the journal record (work in hand, plans, what waits on the user, blocked, open and finished tasks,
+decisions and rules of the last `calls.recent_days` days, releases and environments, the day's incidents), read fresh for
+every session, every secret value masked and quoted code left out. `host/questions.sh <container>` serves the `ask_journal` tool: a
+question the bot leaves in `/gl-io/questions/<id>.json` becomes a journal message to the main agent (`journal call ask`), and
+the agent's reply (`journal call answer <message>`) goes to `/gl-io/answers/<id>.txt` for the bot to speak. The questions are
+read-only: a change asked for in a call goes through the journal's normal workflow as a task.
+
+`docker run journal-voice roundtrip` (with `host/exchange.sh` and `host/questions.sh <container> 300` on the host) is a recorded call
+without a meeting: espeak-ng asks overview questions into `meet_in`, then a deeper one that makes the bot call `ask_journal`;
+it writes `roundtrip.json` (each question, what the bot said, the tool calls and the main agent's answer) and
+`roundtrip-bot.wav`. `ASK_JOURNAL_SECONDS` (120) is how long the bot waits for the main agent's reply.
+
+## A call from the journal
+
+`host/call.sh <request> [image]` asks the journal for the request's Meet (`journal call start --request <key>`): the first
+time the journal creates it as admin@ through the Meet REST API (`spaces.create`, OAuth refresh token in the secrets
+`MEET_OAUTH_CLIENT_ID`, `MEET_OAUTH_CLIENT_SECRET`, `MEET_OAUTH_REFRESH_TOKEN`), and every repeat of the same request gets
+the same Meet. It then starts the bot in it beside `exchange.sh`, `questions.sh` and `host/states.sh`, which records each
+state the bot prints on the journal's call (`journal call state <call> <state>`). `lobby` means the bot is waiting to be
+let in; `login_expired` means the signed-in profile reached Meet as a guest, so the bot leaves instead of knocking and
+admin@ must sign it in again (`signin`); `denied` means Meet refused it. `EXPECT_SIGNED_IN=0` lets a guest knock.

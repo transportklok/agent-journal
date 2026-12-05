@@ -233,6 +233,12 @@ class Plans(ScopedRepository[Plan]):
     def started_plans(self, task: Task) -> list[Plan]:
         return [plan for plan in self.containing(task) if plan.is_started()]
 
+    def unclosed_plans(self) -> list[Plan]:
+        return self.selected(self.query().filter_unlisted("state", (PlanState.FINISHED, PlanState.CANCELLED)).order("id"))
+
+    def finished_since(self, time: datetime, last: int) -> list[Plan]:
+        return self.selected(self.query().filter(state=PlanState.FINISHED).filter_greater_equal("updated_at", time).order_descending("id").limit(last))
+
     def unstarted_plans(self, task: Task) -> list[Plan]:
         return [plan for plan in self.containing(task) if plan.state in (PlanState.APPROVED, PlanState.PAUSED)]
 

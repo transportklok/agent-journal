@@ -180,6 +180,9 @@ class StoryChecks:
     def expect_task_not_in(self, environment: str, n: int) -> None:
         assert n not in self.task_numbers_in(environment), f"task {n} is still in {environment}"
 
+    def expect_meets_created(self, stand_in, codes: list[str]) -> None:
+        assert stand_in.spaces == codes, f"Google's Meet API created {stand_in.spaces}, not {codes}"
+
     def expect_message(self, n: int, **fields) -> None:
         self.expect_row("messages", n, fields)
 
