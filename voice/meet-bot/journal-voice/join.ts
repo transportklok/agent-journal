@@ -122,7 +122,11 @@ while (bot.record.status !== 'failed' && !states.has('ended')) {
   }
   if (process.env.GPT_LIVE === '1' && states.has('joined') && !live) {
     await fs.mkdir('/gl-io', { recursive: true });
-    live = await startGptLive('/gl-io', (event: object) => fs.appendFile(`${out}/gpt-live-events.jsonl`, `${JSON.stringify({ ...event, t: Date.now() })}\n`));
+    live = await startGptLive('/gl-io', (event: { event: string }) => {
+      // The session has started: the bot now hears the meeting and speaks into it, which the waiting tab waits for.
+      if (event.event === 'session.started') console.log(JSON.stringify({ state: 'live', at: new Date().toISOString(), meeting: meetingUrl }));
+      return fs.appendFile(`${out}/gpt-live-events.jsonl`, `${JSON.stringify({ ...event, t: Date.now() })}\n`);
+    });
     console.log(JSON.stringify({ gpt_live: 'started' }));
   }
   if (recorder && spoke.length < sayTimes && Date.now() >= nextSayAt) {

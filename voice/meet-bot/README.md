@@ -49,7 +49,13 @@ it writes `roundtrip.json` (each question, what the bot said, the tool calls and
 `host/call.sh <request> [image]` asks the journal for the request's Meet (`journal call start --request <key>`): the first
 time the journal creates it as admin@ through the Meet REST API (`spaces.create`, OAuth refresh token in the secrets
 `MEET_OAUTH_CLIENT_ID`, `MEET_OAUTH_CLIENT_SECRET`, `MEET_OAUTH_REFRESH_TOKEN`), and every repeat of the same request gets
-the same Meet. It then starts the bot in it beside `exchange.sh`, `questions.sh` and `host/states.sh`, which records each
+the same Meet. It then starts the bot in it with `host/bot.sh <call> <meet>` (also what the journal runs itself when the setting
+`calls.bot_command` is `sh voice/meet-bot/host/bot.sh {call} {meet}`, as the call button does) beside `exchange.sh`, `questions.sh` and `host/states.sh`, which records each
 state the bot prints on the journal's call (`journal call state <call> <state>`). `lobby` means the bot is waiting to be
 let in; `login_expired` means the signed-in profile reached Meet as a guest, so the bot leaves instead of knocking and
 admin@ must sign it in again (`signin`); `denied` means Meet refused it. `EXPECT_SIGNED_IN=0` lets a guest knock.
+
+The call button at the main agent in the viewer posts `/journal/calls` with a key per click and opens the waiting tab
+(`#/call/<call>`) in the same click; a second click while a call goes on gets the same call, a blocked tab is offered as a
+link, a busy main agent is said plainly, and an expired login links to the Secrets page. The bot prints `live` once its GPT
+session has started, and the waiting tab then goes to the Meet.

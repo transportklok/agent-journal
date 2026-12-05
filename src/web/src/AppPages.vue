@@ -1,6 +1,7 @@
 <script setup>
 import SwitchCase from "./kit/SwitchCase.vue";
 import AboutPage from "./pages/AboutPage.vue";
+import CallPage from "./pages/CallPage.vue";
 import FilePage from "./pages/FilePage.vue";
 import AttachmentsPage from "./pages/AttachmentsPage.vue";
 import FilesPage from "./pages/FilesPage.vue";
@@ -25,6 +26,7 @@ defineProps({page: {type: String, required: true}});
 <template>
     <SwitchCase :value="page">
         <template #home><Home /></template>
+        <template #call><CallPage /></template>
         <template #settings><SettingsPage /></template>
         <template #search><SearchPage /></template>
         <template #attachments><AttachmentsPage /></template>

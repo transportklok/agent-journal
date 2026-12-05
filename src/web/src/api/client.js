@@ -52,6 +52,14 @@ export class ApiClient {
         return path === NO_ENV ? Promise.reject(new Error(NO_ENV)) : transport.request("GET", this.url(path), undefined, 0, this.headers(), `${this.env()} ${key}`);
     }
 
+    startCall(request) {
+        return this.post(this.here("/calls"), {request});
+    }
+
+    call(n) {
+        return this.get(this.here(`/calls/${n}`));
+    }
+
     post(path, body = {}, wait = 0) {
         return path === NO_ENV ? Promise.reject(new Error(NO_ENV)) : transport.request("POST", this.url(path), body, wait, this.headers());
     }
