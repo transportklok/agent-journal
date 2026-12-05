@@ -12,6 +12,18 @@ const SPEECH_DB = -45;
 
 /** MeetBot with a look at the page and a way to leave the call. */
 class JournalVoiceBot extends MeetBot {
+  /** Clicks Continue as guest, the step Meet now puts before the name field, then lets upstream fill the name. */
+  // @ts-ignore upstream declares this method private; the join calls it by name
+  protected async fillGuestNameIfNeeded(displayName: string): Promise<void> {
+    const guest = this.page?.getByRole('button', { name: /continue as guest/i }).first();
+    if (guest && (await guest.isVisible().catch(() => false))) {
+      await guest.click({ timeout: 5000 }).catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    // @ts-ignore see above
+    await super.fillGuestNameIfNeeded(displayName);
+  }
+
   /** What the page shows now. */
   async look(): Promise<{ text: string; inCall: boolean; closed: boolean }> {
     if (!this.page || this.page.isClosed()) return { text: '', inCall: false, closed: true };
@@ -23,6 +35,12 @@ class JournalVoiceBot extends MeetBot {
   /** A screenshot of the page, when there is one. */
   async screenshot(path: string): Promise<void> {
     if (this.page && !this.page.isClosed()) await this.page.screenshot({ path }).catch(() => {});
+  }
+
+  /** Clicks Join now or Ask to join when the pre-join page is still showing, for a click upstream's join missed. */
+  async pressJoin(): Promise<void> {
+    const button = this.page?.getByRole('button', { name: /^(join now|ask to join)$/i }).first();
+    if (button && (await button.isVisible().catch(() => false))) await button.click({ timeout: 5000 }).catch(() => {});
   }
 
   /** Clicks Leave call. */
@@ -85,6 +103,7 @@ await bot.join({ camera: false, microphone: true });
 console.log(JSON.stringify({ upstream_status: bot.record.status, error: bot.record.error ?? null }));
 
 while (bot.record.status !== 'failed' && !states.has('ended')) {
+  await bot.pressJoin();
   await observe(pagePhase(await bot.look()));
   if (states.has('joined') && !recorder) {
     recorder = spawn('parecord', ['--device=meet_in.monitor', '--file-format=wav', heardWav], { stdio: 'inherit' });
