@@ -88,7 +88,7 @@ async function playInto(label, sources, play) {
 
 await fs.mkdir(out, { recursive: true });
 await fs.writeFile(`${out}/selftest-tone.wav`, toneWav());
-const spoken = await playInto('voice_out', ['voice_mic', 'meet_in.monitor'], () => toneInto('voice_out'));
+const spoken = await playInto('voice_out', ['voice_mic', 'meet_in.monitor', 'voice_out.monitor'], () => toneInto('voice_out'));
 const meeting = await playInto('meet_in', ['meet_in.monitor', 'voice_mic'], () => toneInto('meet_in'));
 const chrome = await playInto('chrome', ['meet_in.monitor', 'voice_mic'], toneFromChrome);
 const checks = {

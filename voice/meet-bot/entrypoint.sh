@@ -2,6 +2,7 @@
 # Starts the virtual display and the audio graph, then one mode:
 #   selftest  proves the audio graph without a meeting (selftest.mjs)
 #   gptlive   scripted meeting for GPT-Live over WebRTC; the host's host/exchange.sh does the key-bearing request
+#   roundtrip recorded call: spoken overview questions and one question through ask_journal to the main agent
 #   join      joins MEET_URL with upstream's MeetBot on the profile in PROFILE_DIR (join.ts)
 #   signin    a plain Chrome on the same profile, shown through noVNC on port 6080, to sign in to Google once
 # Audio graph: Chrome plays the meeting into the sink meet_in, recorded from meet_in.monitor; the bot speaks into the sink
@@ -16,7 +17,7 @@ pulseaudio --system --daemonize=yes --disallow-exit --exit-idle-time=-1 --log-ta
   -L "module-native-protocol-unix auth-anonymous=1 socket=/var/run/pulse/native" \
   -L "module-null-sink sink_name=meet_in sink_properties=device.description=Journal_Voice_Speaker" \
   -L "module-null-sink sink_name=voice_out sink_properties=device.description=Journal_Voice_Output" \
-  -L "module-remap-source master=voice_out.monitor source_name=voice_mic source_properties=device.description=Journal_Voice_Microphone"
+  -L "module-virtual-source master=voice_out.monitor source_name=voice_mic source_properties=device.description=Journal_Voice_Microphone"
 for _ in $(seq 1 40); do pactl info >/dev/null 2>&1 && break; sleep 0.25; done
 pactl set-default-sink meet_in
 pactl set-default-source voice_mic
@@ -32,6 +33,9 @@ case "${1:-join}" in
     ;;
   gptlive)
     exec node /app/journal-voice/gpt-live-selftest.mjs
+    ;;
+  roundtrip)
+    exec node /app/journal-voice/gpt-live-roundtrip.mjs
     ;;
   join)
     exec node --import tsx /app/journal-voice/join.ts
@@ -51,7 +55,7 @@ case "${1:-join}" in
       https://accounts.google.com/
     ;;
   *)
-    echo "unknown mode $1: selftest, gptlive, join or signin" >&2
+    echo "unknown mode $1: selftest, gptlive, roundtrip, join or signin" >&2
     exit 2
     ;;
 esac

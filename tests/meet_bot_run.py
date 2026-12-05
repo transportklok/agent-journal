@@ -1,4 +1,5 @@
 # Starts node's test runner on voice/meet-bot, so it is not in the default run: python3 -m pytest tests/meet_bot_run.py.
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -33,7 +34,17 @@ def test_both_upstream_chrome_launches_get_the_autoplay_flag_and_the_selftest_pr
 
 def test_the_bot_speaks_into_one_sink_and_hears_another_so_it_never_hears_itself():
     entrypoint = (BOT / "entrypoint.sh").read_text()
-    assert "module-remap-source master=voice_out.monitor source_name=voice_mic" in entrypoint
+    assert re.search(r"-L \"module-(remap|virtual)-source master=voice_out\.monitor source_name=voice_mic ", entrypoint)
     assert "pactl set-default-sink meet_in" in entrypoint and "pactl set-default-source voice_mic" in entrypoint
     join = (BOT / "journal-voice" / "join.ts").read_text()
     assert "'--device=meet_in.monitor'" in join and "'--device=voice_out'" in join
+
+
+def test_the_host_loops_end_once_their_container_has_stopped(tmp_path):
+    docker = tmp_path / "docker"
+    docker.write_text('#!/bin/sh\n[ "$1" = inspect ] && echo false\nexit 1\n')
+    docker.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+    for script in ("exchange.sh", "questions.sh"):
+        result = subprocess.run(["sh", str(BOT / "host" / script), "journal-voice-gone"], env=env, capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, script + result.stderr
