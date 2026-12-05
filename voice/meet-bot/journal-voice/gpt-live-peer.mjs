@@ -51,18 +51,30 @@ export async function startGptLive(ioDir, log) {
     audioContext.createMediaStreamSource(mic).connect(analyser);
     const samples = new Float32Array(analyser.fftSize);
     let lastLoud = 0;
+    let loudSince = 0;
     setInterval(() => {
       if (!duck) return;
       analyser.getFloatTimeDomainData(samples);
       const rms = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
       const out = document.getElementById('out');
-      if (rms > 0.01) {
-        lastLoud = performance.now();
-        if (!out.muted) { out.muted = true; window.glState('ducked'); }
-      } else if (out.muted && performance.now() - lastLoud > 1200) {
-        out.muted = false;
+      const now = performance.now();
+      if (rms > 0.03) {
+        lastLoud = now;
+        loudSince = loudSince || now;
+        if (!out.muted && now - loudSince > 150) { out.muted = true; window.glState('ducked'); }
+      } else {
+        loudSince = 0;
+        if (out.muted && now - lastLoud > 700) out.muted = false;
       }
     }, 10);
+    setInterval(async () => {
+      const stats = await pc.getStats();
+      stats.forEach((r) => {
+        if (r.type === 'inbound-rtp' && r.kind === 'audio') {
+          window.glState(`stats ${JSON.stringify({ lost: r.packetsLost, received: r.packetsReceived, jitter: r.jitter, jbDelayMs: r.jitterBufferEmittedCount ? Math.round((r.jitterBufferDelay / r.jitterBufferEmittedCount) * 1000) : null, concealed: r.concealedSamples, total: r.totalSamplesReceived })}`);
+        }
+      });
+    }, 5000);
     window.dc = pc.createDataChannel('oai-events');
     window.dc.onmessage = (e) => window.glEvent(e.data);
     await pc.setLocalDescription(await pc.createOffer());
