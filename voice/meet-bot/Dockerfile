@@ -26,7 +26,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 # Upstream's meet-bot at the pinned commit, checked against its hash. The bot reads the page that upstream keeps private,
-# so that one field is made protected, and the build fails if upstream's line is not there.
+# so that one field is made protected, and its Chrome launches get the autoplay flag, without which Meet's AudioContext
+# never starts and the bot hears nothing; the build fails if upstream's lines are not there.
 RUN curl -fsSL -o /tmp/upstream.tgz "https://codeload.github.com/RichardQuiros/google-meet-bot/tar.gz/${UPSTREAM_COMMIT}" \
  && echo "${UPSTREAM_SHA256}  /tmp/upstream.tgz" | sha256sum -c - \
  && top="google-meet-bot-${UPSTREAM_COMMIT}" \
@@ -36,6 +37,8 @@ RUN curl -fsSL -o /tmp/upstream.tgz "https://codeload.github.com/RichardQuiros/g
  && rm /tmp/upstream.tgz \
  && sed -i 's/^  private page?: Page;$/  protected page?: Page;/' src/bot/MeetBot.ts \
  && grep -q '^  protected page?: Page;$' src/bot/MeetBot.ts \
+ && sed -i "s/^          '--auto-accept-camera-and-microphone-capture'$/&,\n          '--autoplay-policy=no-user-gesture-required'/" src/bot/MeetBot.ts \
+ && test "$(grep -c "^          '--autoplay-policy=no-user-gesture-required'$" src/bot/MeetBot.ts)" = 2 \
  && npm ci --no-audit --no-fund
 
 COPY journal-voice ./journal-voice

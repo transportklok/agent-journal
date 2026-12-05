@@ -19,6 +19,18 @@ def test_the_upstream_bot_is_pinned_to_a_commit_and_hash_and_its_licence_is_kept
     assert "Copyright (c) 2026 Richard Quiros" in (BOT / "THIRD_PARTY_LICENSE").read_text()
 
 
+def test_both_upstream_chrome_launches_get_the_autoplay_flag_and_the_selftest_proves_chrome_is_heard():
+    launch = "        args: [\n          '--no-sandbox',\n          '--auto-accept-camera-and-microphone-capture'\n        ],\n"
+    patch = re.search(r'sed -i "(s/[^"]*autoplay[^"]*)" src/bot/MeetBot.ts', (BOT / "Dockerfile").read_text()).group(1)
+    patched = subprocess.run(["sed", patch], input=launch * 2, capture_output=True, text=True, check=True).stdout
+    flagged = "          '--auto-accept-camera-and-microphone-capture',\n          '--autoplay-policy=no-user-gesture-required'\n        ],"
+    assert patched.count(flagged) == 2
+    assert "node --import tsx /app/journal-voice/selftest.mjs" in (BOT / "entrypoint.sh").read_text()
+    selftest = (BOT / "journal-voice" / "selftest.mjs").read_text()
+    assert "bot['launchChromePersistentContext']()" in selftest
+    assert "meet_chrome_audio_reaches_what_the_bot_hears: chrome['meet_in.monitor'] > HEARD_DB" in selftest
+
+
 def test_the_bot_speaks_into_one_sink_and_hears_another_so_it_never_hears_itself():
     entrypoint = (BOT / "entrypoint.sh").read_text()
     assert "module-remap-source master=voice_out.monitor source_name=voice_mic" in entrypoint

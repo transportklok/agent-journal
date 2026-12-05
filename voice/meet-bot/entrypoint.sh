@@ -28,7 +28,7 @@ done
 
 case "${1:-join}" in
   selftest)
-    exec node /app/journal-voice/selftest.mjs
+    exec node --import tsx /app/journal-voice/selftest.mjs
     ;;
   gptlive)
     exec node /app/journal-voice/gpt-live-selftest.mjs
