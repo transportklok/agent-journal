@@ -1,11 +1,14 @@
 // Joins one Meet with upstream's MeetBot, says the test sentence through the virtual microphone, records what the meeting
-// says, and writes the states it passed and what it heard to OUT_DIR.
+// says, and writes the states it passed and what it heard to OUT_DIR. With GPT_LIVE=1 the paid GPT-Live session is open only
+// while someone else is in the call: it starts once another participant is there and closes, with the bot leaving, when the
+// bot is alone, the meeting ends, MAX_SECONDS pass, on an error or on a signal.
 import fs from 'node:fs/promises';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
 import { MeetBot } from '../src/bot/MeetBot.js';
-import { pagePhase, StateLog } from './phase.mjs';
+import { pagePhase, othersIn, StateLog, Attendance } from './phase.mjs';
 import { startGptLive } from './gpt-live-peer.mjs';
+import { LiveSession } from './live-session.mjs';
 import { wavLevels, loudestBetween, secondsAbove, silenceWav } from './levels.mjs';
 
 const run = promisify(execFile);
@@ -26,11 +29,16 @@ class JournalVoiceBot extends MeetBot {
   }
 
   /** What the page shows now. */
-  async look(): Promise<{ text: string; inCall: boolean; closed: boolean }> {
-    if (!this.page || this.page.isClosed()) return { text: '', inCall: false, closed: true };
+  async look(): Promise<{ text: string; inCall: boolean; closed: boolean; participants: number }> {
+    if (!this.page || this.page.isClosed()) return { text: '', inCall: false, closed: true, participants: 0 };
     const text = await this.page.locator('body').innerText({ timeout: 5000 }).catch(() => '');
     const inCall = await this.page.getByRole('button', { name: /leave call/i }).first().isVisible().catch(() => false);
-    return { text, inCall, closed: false };
+    // Meet gives each participant's tiles one data-participant-id, the bot's own included, as upstream's MeetVideoObserver reads them.
+    const participants = await this.page
+      .locator('[data-participant-id]')
+      .evaluateAll((tiles) => new Set(tiles.map((tile) => tile.getAttribute('data-participant-id'))).size)
+      .catch(() => 0);
+    return { text, inCall, closed: false, participants };
   }
 
   /** A screenshot of the page, when there is one. */
@@ -81,7 +89,9 @@ const spoke: { from: number; to: number }[] = [];
 let recorder: ChildProcess | undefined;
 let recordingStartedAt = 0;
 let nextSayAt = 0;
-let live: { stop: () => Promise<void> } | undefined;
+let leaveReason: string | undefined;
+let failure: unknown;
+const attendance = new Attendance();
 const deadline = Date.now() + maxSeconds * 1000;
 
 /** Records each state the phase moves the bot into: a line on stdout, a line in states.jsonl and a screenshot. */
@@ -95,6 +105,24 @@ async function observe(phase: string): Promise<void> {
   }
 }
 
+/** Writes one event line to stdout and states.jsonl. */
+async function note(event: object): Promise<void> {
+  const line = JSON.stringify({ ...event, at: new Date().toISOString() });
+  console.log(line);
+  await fs.appendFile(`${out}/states.jsonl`, `${line}\n`);
+}
+
+const live = new LiveSession(async () => {
+  await fs.mkdir('/gl-io', { recursive: true });
+  return startGptLive('/gl-io', (event: object) => fs.appendFile(`${out}/gpt-live-events.jsonl`, `${JSON.stringify({ ...event, t: Date.now() })}\n`));
+}, note);
+
+/** Why the bot should leave now: the deadline or nobody else in the call; undefined while it stays. */
+function reasonToLeave(): string | undefined {
+  if (Date.now() >= deadline) return 'max-seconds';
+  return attendance.leaveReason();
+}
+
 /** Says the test sentence into the bot's microphone after a silent lead-in, and keeps when, in seconds of the recording. */
 async function say(): Promise<void> {
   await run('paplay', ['--device=voice_out', leadInWav]);
@@ -103,50 +131,73 @@ async function say(): Promise<void> {
   spoke.push({ from, to: (Date.now() - recordingStartedAt) / 1000 });
 }
 
-await bot.join({ camera: false, microphone: true });
-console.log(JSON.stringify({ upstream_status: bot.record.status, error: bot.record.error ?? null }));
-// A signed-in profile never sees the guest name field: reaching it means the Google login expired, so the bot leaves
-// at once and says so instead of knocking as a guest.
-if (process.env.EXPECT_SIGNED_IN !== '0' && bot.getLogs().some((entry: { message: string }) => entry.message === 'Filled guest name')) {
-  await observe('login-expired');
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.once(signal, async () => {
+    leaveReason = `signal ${signal}`;
+    await live.close(leaveReason);
+    await bot.close().catch(() => {});
+    process.exit(143);
+  });
 }
 
-while (bot.record.status !== 'failed' && !states.has('ended')) {
-  await bot.pressJoin();
-  await observe(pagePhase(await bot.look()));
-  if (states.has('joined') && !recorder) {
-    recorder = spawn('parecord', ['--device=meet_in.monitor', '--file-format=wav', heardWav], { stdio: 'inherit' });
-    recordingStartedAt = Date.now();
-    nextSayAt = Date.now() + 3000;
-    await bot.ensureMicrophoneEnabled().catch(() => {});
+try {
+  await bot.join({ camera: false, microphone: true });
+  console.log(JSON.stringify({ upstream_status: bot.record.status, error: bot.record.error ?? null }));
+  // A signed-in profile never sees the guest name field: reaching it means the Google login expired, so the bot leaves
+  // at once and says so instead of knocking as a guest.
+  if (process.env.EXPECT_SIGNED_IN !== '0' && bot.getLogs().some((entry: { message: string }) => entry.message === 'Filled guest name')) {
+    await observe('login-expired');
   }
-  if (process.env.GPT_LIVE === '1' && states.has('joined') && !live) {
-    await fs.mkdir('/gl-io', { recursive: true });
-    live = await startGptLive('/gl-io', (event: object) => fs.appendFile(`${out}/gpt-live-events.jsonl`, `${JSON.stringify({ ...event, t: Date.now() })}\n`));
-    console.log(JSON.stringify({ gpt_live: 'started' }));
-  }
-  if (recorder && spoke.length < sayTimes && Date.now() >= nextSayAt) {
-    await say();
-    nextSayAt = Date.now() + sayGapSeconds * 1000;
-  }
-  if (Date.now() >= deadline) {
-    await bot.leave();
-    await new Promise((resolve) => setTimeout(resolve, 3000));
-    await observe(pagePhase(await bot.look()));
-    if (!states.has('ended')) {
-      await bot.close();
-      await observe('closed');
+
+  while (bot.record.status !== 'failed' && !states.has('ended')) {
+    await bot.pressJoin();
+    const seen = await bot.look();
+    await observe(pagePhase(seen));
+    if (states.has('ended')) break;
+    if (states.has('joined')) {
+      const others = othersIn(seen);
+      if (others !== attendance.others) await note({ others });
+      attendance.see(others);
     }
+    if (states.has('joined') && !recorder) {
+      recorder = spawn('parecord', ['--device=meet_in.monitor', '--file-format=wav', heardWav], { stdio: 'inherit' });
+      recordingStartedAt = Date.now();
+      nextSayAt = Date.now() + 3000;
+      await bot.ensureMicrophoneEnabled().catch(() => {});
+    }
+    if (process.env.GPT_LIVE === '1' && attendance.othersPresent() && !live.isOpen()) await live.open();
+    if (recorder && spoke.length < sayTimes && Date.now() >= nextSayAt) {
+      await say();
+      nextSayAt = Date.now() + sayGapSeconds * 1000;
+    }
+    leaveReason = reasonToLeave();
+    if (leaveReason) {
+      await note({ leaving: leaveReason });
+      await live.close(leaveReason);
+      await bot.leave();
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      await observe(pagePhase(await bot.look()));
+      if (!states.has('ended')) {
+        await bot.close();
+        await observe('closed');
+      }
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
   }
-  await new Promise((resolve) => setTimeout(resolve, 1000));
+} catch (error) {
+  failure = error;
+  console.error(error);
+} finally {
+  leaveReason ??= states.has('ended') ? 'meeting-ended' : failure ? 'error' : 'join-failed';
+  await live.close(leaveReason);
 }
 
-await live?.stop();
 if (recorder && recorder.exitCode === null) {
   recorder.kill('SIGINT');
   await new Promise((resolve) => recorder!.once('exit', resolve));
 }
-await bot.close();
+await bot.close().catch(() => {});
 await fs.cp('tmp/artifacts', `${out}/upstream-artifacts`, { recursive: true }).catch(() => {});
 
 const levels = recorder ? wavLevels(await fs.readFile(heardWav)) : [];
@@ -155,6 +206,8 @@ const report = {
   meeting: meetingUrl,
   upstream: { status: bot.record.status, error: bot.record.error ?? null, logs: bot.getLogs().slice(-30) },
   states: states.entries,
+  left_because: leaveReason,
+  error: failure ? String(failure) : null,
   sentence,
   spoke,
   heard: {
@@ -168,4 +221,4 @@ const report = {
 };
 await fs.writeFile(`${out}/report.json`, `${JSON.stringify(report, null, 2)}\n`);
 console.log(JSON.stringify({ report: `${out}/report.json`, states: states.entries.map((e) => e.state) }));
-process.exit(states.has('joined') && states.has('ended') ? 0 : 1);
+process.exit(!failure && states.has('joined') && states.has('ended') ? 0 : 1);

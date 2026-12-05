@@ -9,7 +9,7 @@ call=$(printf '%s\n' "$started" | sed -n 's/^call \([0-9]*\): .*/\1/p')
 url=$(printf '%s\n' "$started" | sed -n 's/^call [0-9]*: \(https:.*\)/\1/p')
 c="journal-voice-call-$call"
 here=$(dirname "$0")
-docker run -d --name "$c" --shm-size=1g -v journal-voice-profile:/app/tmp/profiles/journal-voice -e MEET_URL="$url" \
+docker run -d --rm --name "$c" --shm-size=1g -v journal-voice-profile:/app/tmp/profiles/journal-voice -e MEET_URL="$url" \
   -e GPT_LIVE="${GPT_LIVE:-1}" -e SAY_TIMES=0 -e MAX_SECONDS="${MAX_SECONDS:-1800}" "$image" join >/dev/null || exit 1
 setsid nohup sh "$here/exchange.sh" "$c" >/dev/null 2>&1 < /dev/null &
 setsid nohup sh "$here/questions.sh" "$c" 300 >/dev/null 2>&1 < /dev/null &

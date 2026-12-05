@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pagePhase, StateLog } from './phase.mjs';
+import { LiveSession } from './live-session.mjs';
+import { pagePhase, StateLog, othersIn, Attendance } from './phase.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import { askJournal, NO_ANSWER } from './journal-ask.mjs';
@@ -98,4 +99,94 @@ test('a signed-in profile that reaches Meet as a guest is told as an expired log
   const states = new StateLog();
   const seen = ['unknown', 'login-expired', 'lobby', 'in-call'].flatMap((p) => states.observe(p));
   assert.deepEqual(seen, ['login_expired', 'ended']);
+});
+
+test('the others in the call are the distinct participants less the bot, none on the alone notice, unknown without either', () => {
+  assert.equal(othersIn({ text: '', participants: 3 }), 2);
+  assert.equal(othersIn({ text: '', participants: 1 }), 0);
+  assert.equal(othersIn({ text: "You're the only one here", participants: 2 }), 0);
+  assert.equal(othersIn({ text: 'Getting ready...', participants: 0 }), null);
+});
+
+test('the paid session may open only once someone else is in the call', () => {
+  const attendance = new Attendance();
+  assert.equal(attendance.othersPresent(), false);
+  attendance.see(null, 0);
+  assert.equal(attendance.othersPresent(), false);
+  attendance.see(0, 1000);
+  assert.equal(attendance.othersPresent(), false);
+  attendance.see(1, 2000);
+  assert.equal(attendance.othersPresent(), true);
+});
+
+test('the bot leaves once it has been alone for the grace after the others left, not on a moment alone', () => {
+  const attendance = new Attendance({ graceMs: 10_000, waitMs: 120_000 });
+  attendance.see(2, 0);
+  attendance.see(0, 5000);
+  assert.equal(attendance.leaveReason(14_999), undefined);
+  attendance.see(1, 15_000);
+  assert.equal(attendance.leaveReason(30_000), undefined);
+  attendance.see(0, 40_000);
+  assert.equal(attendance.leaveReason(50_000), 'alone');
+});
+
+test('a bot nobody joins leaves after the wait, and an unread call never sends it away', () => {
+  const alone = new Attendance({ graceMs: 10_000, waitMs: 120_000 });
+  alone.see(0, 0);
+  assert.equal(alone.leaveReason(119_999), undefined);
+  assert.equal(alone.leaveReason(120_000), 'nobody-came');
+  const unread = new Attendance({ graceMs: 10_000, waitMs: 120_000 });
+  unread.see(null, 0);
+  assert.equal(unread.leaveReason(600_000), undefined);
+  assert.equal(new Attendance().leaveReason(600_000), undefined);
+});
+
+/** A fake paid session that counts its starts and stops. */
+function fakeStart(counts, { fail = false, delayMs = 0 } = {}) {
+  return async () => {
+    counts.starts++;
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    if (fail) throw new Error('no answer.sdp');
+    return { stop: async () => { counts.stops++; } };
+  };
+}
+
+test('the paid session opens once and is stopped exactly once however often it is closed', async () => {
+  const counts = { starts: 0, stops: 0 };
+  const notes = [];
+  const live = new LiveSession(fakeStart(counts), (event) => notes.push(event));
+  await live.open();
+  await live.open();
+  assert.equal(live.isOpen(), true);
+  await live.close('alone');
+  await live.close('error');
+  assert.deepEqual(counts, { starts: 1, stops: 1 });
+  assert.equal(live.isOpen(), false);
+  assert.deepEqual(notes, [{ gpt_live: 'started' }, { gpt_live: 'stopped', reason: 'alone' }]);
+});
+
+test('a close during the start waits for it and stops the session it opened', async () => {
+  const counts = { starts: 0, stops: 0 };
+  const live = new LiveSession(fakeStart(counts, { delayMs: 20 }));
+  const opening = live.open();
+  await live.close('signal SIGTERM');
+  await opening;
+  assert.deepEqual(counts, { starts: 1, stops: 1 });
+  assert.equal(live.isOpen(), false);
+});
+
+test('a start that fails leaves no session open and throws, and a close after it stops nothing', async () => {
+  const counts = { starts: 0, stops: 0 };
+  const live = new LiveSession(fakeStart(counts, { fail: true }));
+  await assert.rejects(live.open(), /no answer.sdp/);
+  assert.equal(live.isOpen(), false);
+  await live.close('error');
+  assert.deepEqual(counts, { starts: 1, stops: 0 });
+});
+
+test('a stop that throws still counts the session as closed', async () => {
+  const live = new LiveSession(async () => ({ stop: async () => { throw new Error('browser gone'); } }));
+  await live.open();
+  await live.close('meeting-ended');
+  assert.equal(live.isOpen(), false);
 });

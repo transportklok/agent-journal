@@ -16,6 +16,14 @@ export async function startGptLive(ioDir, log) {
     env: { ...process.env, PULSE_SOURCE: 'meet_in.monitor', PULSE_SINK: 'voice_out' },
     args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
   });
+  return connect(browser, ioDir, log).catch(async (error) => {
+    await browser.close().catch(() => {});
+    throw error;
+  });
+}
+
+/** Opens the WebRTC session in the browser's page through the host exchange; the caller closes the browser when it fails. */
+async function connect(browser, ioDir, log) {
   const context = await browser.newContext();
   await context.grantPermissions(['microphone']);
   const page = await context.newPage();
@@ -114,5 +122,10 @@ export async function startGptLive(ioDir, log) {
   function send(event) {
     return page.evaluate((text) => window.dc.readyState === 'open' && window.dc.send(text), JSON.stringify(event));
   }
-  return { send, stop: () => browser.close() };
+  /** Hangs up the peer connection, which ends the paid session at once, then closes its Chrome. */
+  async function stop() {
+    await page.evaluate(() => window.pc.close()).catch(() => {});
+    await browser.close().catch(() => {});
+  }
+  return { send, stop };
 }
