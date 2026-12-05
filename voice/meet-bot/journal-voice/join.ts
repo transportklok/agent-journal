@@ -50,7 +50,9 @@ class JournalVoiceBot extends MeetBot {
 }
 
 const out = process.env.OUT_DIR ?? '/out';
-const meetingUrl = process.env.MEET_URL ?? '';
+const requestedUrl = process.env.MEET_URL ?? '';
+// A signed-in account's own language hides the English buttons upstream looks for, so the page is asked in English.
+const meetingUrl = requestedUrl && !requestedUrl.includes('hl=') ? `${requestedUrl}${requestedUrl.includes('?') ? '&' : '?'}hl=en` : requestedUrl;
 if (!/^https:\/\/meet\.google\.com\/[a-z0-9-]+/.test(meetingUrl)) {
   console.error('MEET_URL must be a https://meet.google.com/... link');
   process.exit(2);
