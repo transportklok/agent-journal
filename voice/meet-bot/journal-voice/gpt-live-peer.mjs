@@ -28,8 +28,8 @@ export async function startGptLive(ioDir, log) {
     const done = event.type === 'response.event' ? event.event : undefined;
     if (done?.type === 'response.output_item.done' && done.item?.type === 'function_call') {
       log({ event: 'tool_call', name: done.item.name, arguments: done.item.arguments });
-      const output = await askJournal(ioDir, done.item.call_id, JSON.parse(done.item.arguments).question);
-      log({ event: 'tool_answer', call_id: done.item.call_id });
+      const output = await askJournal(ioDir, done.item.call_id, JSON.parse(done.item.arguments).question, Number(process.env.ASK_JOURNAL_SECONDS ?? '120') * 1000);
+      log({ event: 'tool_answer', call_id: done.item.call_id, output });
       send({ type: 'response.item.create', item: { type: 'function_call_output', call_id: done.item.call_id, output } });
       send({ type: 'response.create' });
     }

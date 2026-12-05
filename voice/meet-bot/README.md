@@ -38,3 +38,8 @@ every session, every secret value masked and quoted code left out. `host/questio
 question the bot leaves in `/gl-io/questions/<id>.json` becomes a journal message to the main agent (`journal call ask`), and
 the agent's reply (`journal call answer <message>`) goes to `/gl-io/answers/<id>.txt` for the bot to speak. The questions are
 read-only: a change asked for in a call goes through the journal's normal workflow as a task.
+
+`docker run journal-voice roundtrip` (with `host/exchange.sh` and `host/questions.sh <container> 300` on the host) is a recorded call
+without a meeting: espeak-ng asks overview questions into `meet_in`, then a deeper one that makes the bot call `ask_journal`;
+it writes `roundtrip.json` (each question, what the bot said, the tool calls and the main agent's answer) and
+`roundtrip-bot.wav`. `ASK_JOURNAL_SECONDS` (120) is how long the bot waits for the main agent's reply.

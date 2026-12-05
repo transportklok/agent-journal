@@ -2,6 +2,7 @@
 # Starts the virtual display and the audio graph, then one mode:
 #   selftest  proves the audio graph without a meeting (selftest.mjs)
 #   gptlive   scripted meeting for GPT-Live over WebRTC; the host's host/exchange.sh does the key-bearing request
+#   roundtrip recorded call: spoken overview questions and one question through ask_journal to the main agent
 #   join      joins MEET_URL with upstream's MeetBot on the profile in PROFILE_DIR (join.ts)
 #   signin    a plain Chrome on the same profile, shown through noVNC on port 6080, to sign in to Google once
 # Audio graph: Chrome plays the meeting into the sink meet_in, recorded from meet_in.monitor; the bot speaks into the sink
@@ -33,6 +34,9 @@ case "${1:-join}" in
   gptlive)
     exec node /app/journal-voice/gpt-live-selftest.mjs
     ;;
+  roundtrip)
+    exec node /app/journal-voice/gpt-live-roundtrip.mjs
+    ;;
   join)
     exec node --import tsx /app/journal-voice/join.ts
     ;;
@@ -51,7 +55,7 @@ case "${1:-join}" in
       https://accounts.google.com/
     ;;
   *)
-    echo "unknown mode $1: selftest, gptlive, join or signin" >&2
+    echo "unknown mode $1: selftest, gptlive, roundtrip, join or signin" >&2
     exit 2
     ;;
 esac

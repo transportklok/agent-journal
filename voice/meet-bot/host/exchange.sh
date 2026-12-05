@@ -9,6 +9,7 @@ while :; do
   until docker exec "$c" test -s /gl-io/body.json 2>/dev/null; do sleep 0.3; done
   docker exec "$c" sh -c 'cat /gl-io/body.json && rm /gl-io/body.json' > "$work/offer.json"
   ${JOURNAL:-journal} call briefing > "$work/briefing.md"
+  echo "briefing refreshed: $(wc -w < "$work/briefing.md") words, $(wc -c < "$work/briefing.md") characters" >&2
   python3 -c "
 import json
 body=json.load(open('$work/offer.json'))

@@ -20,11 +20,12 @@ from journal.support.time_source import TimeSource
 
 LINE = 120
 LONG_LINE = 130
-BLOCKED_MOST = 10
-FINISHED_MOST = 15
+BLOCKED_MOST = 8
+FINISHED_MOST = 10
 DECISIONS_MOST = 8
 RULES_MOST = 10
-MESSAGES_MOST = 8
+MESSAGES_MOST = 6
+QUESTIONS_MOST = 18
 INCIDENTS_MOST = 10
 RELEASE_WORDS = ("release", "hotfix")
 NONE = "- none"
@@ -101,7 +102,7 @@ class CallBriefing:
         return [*unclosed, *blocked, *[f"- plan {p.id} {BriefText.cut(p.title, LINE)} (done)" for p in self.plans.finished_since(since, FINISHED_MOST)]]
 
     def waiting(self) -> list[str]:
-        questions = [f"- question {q.id}: {BriefText.cut(q.text, LINE)}" for q in self.questions.open()]
+        questions = [f"- question {q.id}: {BriefText.cut(q.text, LINE)}" for q in self.questions.open()[-QUESTIONS_MOST:]]
         waiting = sorted({m.id: m for m in [*self.messages.unread(), *self.messages.unanswered()]}.values(), key=lambda m: m.id)
         return [*questions, *[f"- your message {m.id}, not answered yet: {BriefText.cut(m.text, LINE)}" for m in waiting[-MESSAGES_MOST:]]]
 
@@ -113,7 +114,8 @@ class CallBriefing:
     def incidents(self, now: datetime) -> list[str]:
         day = now.replace(hour=0, minute=0, second=0, microsecond=0)
         failed = [f"- check {c.id} {BriefText.cut(c.title, LINE)} failed at {c.last_run_at:%H:%M}" for c in self.checks.all() if c.last_passed is False and not c.is_retired and c.last_run_at and c.last_run_at >= day]
-        return [*failed[-INCIDENTS_MOST:], *[f"- notice: {BriefText.cut(n.title, LINE)}" for n in self.notices.open_scoped()]]
+        notices = [f"- notice: {BriefText.cut(n.title, LINE)}" for n in self.notices.open_scoped()]
+        return [*failed, *notices][-INCIDENTS_MOST:]
 
     @staticmethod
     def task_line(task: Task, state: str) -> str:
