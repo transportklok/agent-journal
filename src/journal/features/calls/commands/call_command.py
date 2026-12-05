@@ -17,7 +17,7 @@ class CallCommand(Command):
         self.call_briefing, self.messages = briefing, messages
 
     def arguments(self, verbs) -> None:
-        self.verb(verbs, "briefing", "the Markdown briefing Journal Voice answers from, without secrets or repository content")
+        self.verb(verbs, "briefing", "the Markdown briefing Journal Voice answers from, built from the journal record, without secrets or repository content")
         self.verb(verbs, "ask", "leave a question asked in the call for the main agent, as a message it answers by a reply").add_argument("question")
         self.verb(verbs, "answer", "the main agent's reply to a question asked in the call").add_argument("n", type=int)
 

@@ -218,9 +218,6 @@ class Messages(ScopedRepository[Message]):
             earliest[target] = min(earliest.get(target, moment), moment)
         return earliest
 
-    def recent_words(self, last: int) -> list[Message]:
-        return self.window(self.main_chat().filter_listed("author", (Author.USER, Author.AGENT)).filter_unequal("data->kind", Message.THOUGHT), last)
-
     def recent(self, last: int) -> list[Message]:
         return self.window(self.main_chat(), last)
 

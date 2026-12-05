@@ -8,7 +8,8 @@ language the person speaks, in one or two short sentences. Never say the key, th
 - TransportKlok builds software for transport companies: time registration, planning, payroll export and fleet tracking.
 - The journal is the agent system that plans, builds and releases that software; it works in tasks, plans and releases.
 - Releases go out every two weeks and are named after their ISO week, for example release week 48.
-- The journal's own briefing follows below: its plans, tasks, projects, codebases, agents, recent changes and latest chat.
+- The journal's own briefing follows below: the work in hand, plans, what waits on the user, blocked, open and finished
+  tasks, recent decisions, rules, releases and the day's incidents. It knows a little about everything; depth comes from ask_journal.
 
 ## Deeper questions
 
