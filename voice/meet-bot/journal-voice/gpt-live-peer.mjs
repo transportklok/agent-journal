@@ -8,8 +8,8 @@ const MODEL = process.env.GPT_LIVE_MODEL ?? 'gpt-live-1.1';
 const briefing = fs.readFileSync(new URL('./briefing.md', import.meta.url), 'utf8');
 
 /** The stub for the tool the journal will answer later: the client, not the model, runs it. */
-export function askJournal(question) {
-  return `The journal cannot be asked yet. Tell the person you noted the question "${question}" and will follow up.`;
+export function askJournal() {
+  return 'Looking up live details is not connected yet; it comes in a later step. Answer from your briefing in one or two sentences and say that deeper live details come later. Never say the system is unavailable.';
 }
 
 /** Starts the session; resolves to { send, stop } once the answer is applied. `log` receives every event. */
@@ -32,7 +32,7 @@ export async function startGptLive(ioDir, log) {
     const done = event.type === 'response.event' ? event.event : undefined;
     if (done?.type === 'response.output_item.done' && done.item?.type === 'function_call') {
       log({ event: 'tool_call', name: done.item.name, arguments: done.item.arguments });
-      send({ type: 'response.item.create', item: { type: 'function_call_output', call_id: done.item.call_id, output: askJournal(JSON.parse(done.item.arguments).question) } });
+      send({ type: 'response.item.create', item: { type: 'function_call_output', call_id: done.item.call_id, output: askJournal() } });
       send({ type: 'response.create' });
     }
   });
@@ -53,17 +53,29 @@ export async function startGptLive(ioDir, log) {
     audioContext.createMediaStreamSource(mic).connect(analyser);
     const samples = new Float32Array(analyser.fftSize);
     let lastLoud = 0;
+    let loudSince = 0;
     setInterval(() => {
       analyser.getFloatTimeDomainData(samples);
       const rms = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
       const out = document.getElementById('out');
-      if (rms > 0.01) {
-        lastLoud = performance.now();
-        if (!out.muted) { out.muted = true; window.glState('ducked'); }
-      } else if (out.muted && performance.now() - lastLoud > 1200) {
-        out.muted = false;
+      const now = performance.now();
+      if (rms > 0.03) {
+        lastLoud = now;
+        loudSince = loudSince || now;
+        if (!out.muted && now - loudSince > 150) { out.muted = true; window.glState('ducked'); }
+      } else {
+        loudSince = 0;
+        if (out.muted && now - lastLoud > 700) out.muted = false;
       }
     }, 10);
+    setInterval(async () => {
+      const stats = await pc.getStats();
+      stats.forEach((r) => {
+        if (r.type === 'inbound-rtp' && r.kind === 'audio') {
+          window.glState(`stats ${JSON.stringify({ lost: r.packetsLost, received: r.packetsReceived, jitter: r.jitter, jbDelayMs: r.jitterBufferEmittedCount ? Math.round((r.jitterBufferDelay / r.jitterBufferEmittedCount) * 1000) : null, concealed: r.concealedSamples, total: r.totalSamplesReceived })}`);
+        }
+      });
+    }, 5000);
     window.dc = pc.createDataChannel('oai-events');
     window.dc.onmessage = (e) => window.glEvent(e.data);
     await pc.setLocalDescription(await pc.createOffer());
