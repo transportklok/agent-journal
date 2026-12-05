@@ -43,3 +43,38 @@ export class LiveSession {
     await this.note({ gpt_live: 'stopped', reason });
   }
 }
+
+/** Runs `stop(reason)` and exits when the cap passes, on SIGTERM or SIGINT, and on an uncaught error; returns a disarm. */
+export function stopOnEveryExit(stop, capMs, proc = process) {
+  let ending = false;
+  const end = async (reason, code) => {
+    if (ending) return;
+    ending = true;
+    clearTimeout(timer);
+    await Promise.resolve().then(() => stop(reason)).catch(() => {});
+    proc.exit(code);
+  };
+  const timer = setTimeout(() => end('cap', 124), capMs);
+  proc.once('SIGTERM', () => end('signal SIGTERM', 143));
+  proc.once('SIGINT', () => end('signal SIGINT', 130));
+  proc.once('uncaughtException', (error) => { console.error(error); end('error', 1); });
+  proc.once('unhandledRejection', (error) => { console.error(error); end('error', 1); });
+  return () => clearTimeout(timer);
+}
+
+/** How many delegated tool calls one session may still answer, each of which bills the responses model. */
+export class ToolBudget {
+  /** Tool calls left. */
+  left;
+
+  constructor(max) {
+    this.left = max;
+  }
+
+  /** Spends one call; false once the budget is spent. */
+  take() {
+    if (this.left <= 0) return false;
+    this.left--;
+    return true;
+  }
+}
