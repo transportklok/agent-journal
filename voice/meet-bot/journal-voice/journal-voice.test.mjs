@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pagePhase, StateLog } from './phase.mjs';
-import { wavLevels, loudestBetween, secondsAbove, toneWav, silenceWav, recordersListed, FLOOR_DB } from './levels.mjs';
+import { wavLevels, loudestBetween, secondsAbove, toneWav, silenceWav, percentile, recordersListed, FLOOR_DB } from './levels.mjs';
 
 const look = (text, inCall = false, closed = false) => ({ text, inCall, closed });
 
@@ -64,4 +64,10 @@ test('the lead-in is a silent WAV of the asked length', () => {
   const levels = wavLevels(silenceWav(1, 8000));
   assert.equal(levels.length, 2);
   assert.ok(levels.every((level) => level.db === FLOOR_DB));
+});
+
+test('median and p95 are nearest-rank values of the samples', () => {
+  assert.equal(percentile([300, 100, 200], 0.5), 200);
+  assert.equal(percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 0.95), 10);
+  assert.ok(Number.isNaN(percentile([], 0.5)));
 });

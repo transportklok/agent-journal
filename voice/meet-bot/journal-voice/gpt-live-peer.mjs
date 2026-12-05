@@ -1,0 +1,107 @@
+// A gpt-live-1.1 session over WebRTC, run by a Chrome of its own: it hears the meeting (meet_in.monitor) and speaks into
+// the bot's microphone (voice_out). The API key is never here: the offer goes to IO_DIR/body.json, the host posts it with
+// the key (host/exchange.sh) and puts the answer in IO_DIR/answer.sdp.
+import fs from 'node:fs';
+import { chromium } from 'playwright';
+
+const MODEL = process.env.GPT_LIVE_MODEL ?? 'gpt-live-1.1';
+const briefing = fs.readFileSync(new URL('./briefing.md', import.meta.url), 'utf8');
+
+/** The stub for the tool the journal will answer later: the client, not the model, runs it. */
+export function askJournal(question) {
+  return `The journal cannot be asked yet. Tell the person you noted the question "${question}" and will follow up.`;
+}
+
+/** Starts the session; resolves to { send, stop } once the answer is applied. `log` receives every event. */
+export async function startGptLive(ioDir, log) {
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    headless: false,
+    env: { ...process.env, PULSE_SOURCE: 'meet_in.monitor', PULSE_SINK: 'voice_out' },
+    args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
+  });
+  const context = await browser.newContext();
+  await context.grantPermissions(['microphone']);
+  const page = await context.newPage();
+  await page.route('http://localhost/**', (route) => route.fulfill({ contentType: 'text/html', body: '<audio id=out autoplay></audio>' }));
+  await page.goto('http://localhost/');
+
+  await page.exposeFunction('glEvent', (text) => {
+    const event = JSON.parse(text);
+    log({ event: event.type, detail: event });
+    const done = event.type === 'response.event' ? event.event : undefined;
+    if (done?.type === 'response.output_item.done' && done.item?.type === 'function_call') {
+      log({ event: 'tool_call', name: done.item.name, arguments: done.item.arguments });
+      send({ type: 'response.item.create', item: { type: 'function_call_output', call_id: done.item.call_id, output: askJournal(JSON.parse(done.item.arguments).question) } });
+      send({ type: 'response.create' });
+    }
+  });
+  await page.exposeFunction('glState', (state) => log({ event: `webrtc_${state}` }));
+
+  const offer = await page.evaluate(async () => {
+    const pc = new RTCPeerConnection();
+    window.pc = pc;
+    pc.oniceconnectionstatechange = () => window.glState(pc.iceConnectionState);
+    pc.ontrack = (e) => { document.getElementById('out').srcObject = e.streams[0]; };
+    const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    pc.addTrack(mic.getAudioTracks()[0], mic);
+    // Anyone speaking in the meeting while the bot talks is an interruption: the bot's own voice never reaches this
+    // microphone, so the speaker is muted at once and comes back after 1.2 s of quiet; the model stops on its own meanwhile.
+    const audioContext = new AudioContext();
+    const analyser = audioContext.createAnalyser();
+    analyser.fftSize = 512;
+    audioContext.createMediaStreamSource(mic).connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    let lastLoud = 0;
+    setInterval(() => {
+      analyser.getFloatTimeDomainData(samples);
+      const rms = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
+      const out = document.getElementById('out');
+      if (rms > 0.01) {
+        lastLoud = performance.now();
+        if (!out.muted) { out.muted = true; window.glState('ducked'); }
+      } else if (out.muted && performance.now() - lastLoud > 1200) {
+        out.muted = false;
+      }
+    }, 10);
+    window.dc = pc.createDataChannel('oai-events');
+    window.dc.onmessage = (e) => window.glEvent(e.data);
+    await pc.setLocalDescription(await pc.createOffer());
+    await new Promise((resolve) => {
+      if (pc.iceGatheringState === 'complete') resolve();
+      pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && resolve();
+    });
+    return pc.localDescription.sdp;
+  });
+
+  const body = {
+    session: {
+      model: MODEL,
+      instructions: briefing,
+      delegation: {
+        type: 'responses',
+        responses: {
+          model: process.env.GPT_LIVE_DELEGATE_MODEL ?? 'gpt-5.6-terra',
+          tools: [{ type: 'function', name: 'ask_journal', description: 'Asks the journal a question the briefing does not answer.', parameters: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] } }],
+          tool_choice: 'auto',
+        },
+      },
+    },
+    transport: { type: 'webrtc', sdp: offer },
+  };
+  fs.rmSync(`${ioDir}/answer.sdp`, { force: true });
+  fs.writeFileSync(`${ioDir}/body.json`, JSON.stringify(body));
+  log({ event: 'offer_written' });
+  for (let waited = 0; !fs.existsSync(`${ioDir}/answer.sdp`); waited += 200) {
+    if (waited > 120000) throw new Error('no answer.sdp from the host exchange within 120 s');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  const answer = fs.readFileSync(`${ioDir}/answer.sdp`, 'utf8');
+  await page.evaluate((sdp) => window.pc.setRemoteDescription({ type: 'answer', sdp }), answer);
+
+  /** Sends one client event on the data channel. */
+  function send(event) {
+    return page.evaluate((text) => window.dc.readyState === 'open' && window.dc.send(text), JSON.stringify(event));
+  }
+  return { send, stop: () => browser.close() };
+}

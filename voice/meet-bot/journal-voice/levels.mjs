@@ -69,6 +69,13 @@ export function toneWav(seconds = 1, hertz = 440, rate = 48000, amplitude = 0.5)
   return buffer;
 }
 
+/** The value at the fraction p of the sorted samples, nearest rank; NaN for none. */
+export function percentile(values, p) {
+  if (values.length === 0) return Number.NaN;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)];
+}
+
 /** A mono 16-bit PCM WAV of silence, played ahead of speech so a cold sink swallows the silence and not the first words. */
 export function silenceWav(seconds = 1, rate = 48000) {
   return toneWav(seconds, 440, rate, 0);
