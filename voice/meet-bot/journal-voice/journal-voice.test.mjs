@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LiveSession } from './live-session.mjs';
+import { EventEmitter } from 'node:events';
+import { LiveSession, stopOnEveryExit, ToolBudget } from './live-session.mjs';
 import { pagePhase, StateLog, othersIn, Attendance } from './phase.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -202,4 +203,51 @@ test('asking to see a Journal page leaves a request to present it, a request to 
   assert.match(requestPresenting(io, { page: 'secrets' }), /no Journal page called secrets/);
   assert.equal(takeRequest(io), undefined);
   assert.equal(pageUrl('http://127.0.0.1:8421/', 'plans'), 'http://127.0.0.1:8421/#/plans');
+});
+
+/** A stand-in for process that records the exit code instead of exiting. */
+function fakeProcess() {
+  const proc = new EventEmitter();
+  proc.exits = [];
+  proc.exit = (code) => proc.exits.push(code);
+  return proc;
+}
+
+test('a scripted session is stopped and the process ends once the cap passes', async () => {
+  const proc = fakeProcess();
+  const stopped = [];
+  stopOnEveryExit((reason) => { stopped.push(reason); }, 20, proc);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.deepEqual(stopped, ['cap']);
+  assert.deepEqual(proc.exits, [124]);
+});
+
+test('a signal or an uncaught error stops the session once, and the cap then never fires', async () => {
+  for (const [event, reason, code] of [['SIGTERM', 'signal SIGTERM', 143], ['SIGINT', 'signal SIGINT', 130], ['uncaughtException', 'error', 1], ['unhandledRejection', 'error', 1]]) {
+    const proc = fakeProcess();
+    const stopped = [];
+    const error = console.error;
+    console.error = () => {};
+    stopOnEveryExit(async (why) => { stopped.push(why); }, 40, proc);
+    proc.emit(event, new Error('boom'));
+    proc.emit('SIGTERM');
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    console.error = error;
+    assert.deepEqual(stopped, [reason], event);
+    assert.deepEqual(proc.exits, [code], event);
+  }
+});
+
+test('a stop that throws still ends the process', async () => {
+  const proc = fakeProcess();
+  stopOnEveryExit(() => { throw new Error('browser gone'); }, 1000, proc);
+  proc.emit('SIGTERM');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(proc.exits, [143]);
+});
+
+test('a session answers delegated tool calls only up to its budget', () => {
+  const tools = new ToolBudget(2);
+  assert.deepEqual([tools.take(), tools.take(), tools.take(), tools.take()], [true, true, false, false]);
+  assert.equal(new ToolBudget(0).take(), false);
 });

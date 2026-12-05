@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { MeetBot } from '../src/bot/MeetBot.js';
 import { pagePhase, othersIn, StateLog, Attendance } from './phase.mjs';
 import { startGptLive } from './gpt-live-peer.mjs';
-import { LiveSession } from './live-session.mjs';
+import { LiveSession, stopOnEveryExit } from './live-session.mjs';
 import { pageUrl, takeRequest, TAB_TITLE } from './presenting.mjs';
 import { wavLevels, loudestBetween, secondsAbove, silenceWav } from './levels.mjs';
 
@@ -166,14 +166,12 @@ async function say(): Promise<void> {
   spoke.push({ from, to: (Date.now() - recordingStartedAt) / 1000 });
 }
 
-for (const signal of ['SIGTERM', 'SIGINT'] as const) {
-  process.once(signal, async () => {
-    leaveReason = `signal ${signal}`;
-    await live.close(leaveReason);
-    await bot.close().catch(() => {});
-    process.exit(143);
-  });
-}
+// A signal, an uncaught error or a stuck run past its deadline closes the session and the bot before the process ends.
+stopOnEveryExit(async (reason: string) => {
+  leaveReason ??= reason;
+  await live.close(leaveReason);
+  await bot.close().catch(() => {});
+}, (maxSeconds + 60) * 1000);
 
 try {
   await bot.join({ camera: false, microphone: true });
