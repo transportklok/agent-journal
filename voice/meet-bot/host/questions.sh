@@ -7,10 +7,10 @@ wait=${2:-110}
 while :; do
   for id in $(docker exec "$c" sh -c 'ls /gl-io/questions 2>/dev/null | sed -n "s/\.json$//p"'); do
     question=$(docker exec "$c" sh -c "cat /gl-io/questions/$id.json && rm /gl-io/questions/$id.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["question"])')
-    message=$(journal call ask "$question" | sed -n 's/^message //p')
+    message=$(${JOURNAL:-journal} call ask "$question" | sed -n 's/^message //p')
     (
       waited=0
-      until answer=$(journal call answer "$message" 2>/dev/null); do
+      until answer=$(${JOURNAL:-journal} call answer "$message" 2>/dev/null); do
         waited=$((waited + 3))
         [ "$waited" -ge "$wait" ] && exit 0
         sleep 3

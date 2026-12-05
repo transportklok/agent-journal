@@ -36,15 +36,15 @@ export async function startGptLive(ioDir, log) {
   });
   await page.exposeFunction('glState', (state) => log({ event: `webrtc_${state}` }));
 
-  const offer = await page.evaluate(async () => {
+  const offer = await page.evaluate(async (duck) => {
     const pc = new RTCPeerConnection();
     window.pc = pc;
     pc.oniceconnectionstatechange = () => window.glState(pc.iceConnectionState);
     pc.ontrack = (e) => { document.getElementById('out').srcObject = e.streams[0]; };
     const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     pc.addTrack(mic.getAudioTracks()[0], mic);
-    // Anyone speaking in the meeting while the bot talks is an interruption: the bot's own voice never reaches this
-    // microphone, so the speaker is muted at once and comes back after 1.2 s of quiet; the model stops on its own meanwhile.
+    // With GPT_LIVE_DUCK=1, anyone speaking in the meeting while the bot talks mutes its speaker until 1.2 s of quiet;
+    // by default the bot is never muted and the model handles interruptions itself.
     const audioContext = new AudioContext();
     const analyser = audioContext.createAnalyser();
     analyser.fftSize = 512;
@@ -52,6 +52,7 @@ export async function startGptLive(ioDir, log) {
     const samples = new Float32Array(analyser.fftSize);
     let lastLoud = 0;
     setInterval(() => {
+      if (!duck) return;
       analyser.getFloatTimeDomainData(samples);
       const rms = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
       const out = document.getElementById('out');
@@ -70,7 +71,7 @@ export async function startGptLive(ioDir, log) {
       pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && resolve();
     });
     return pc.localDescription.sdp;
-  });
+  }, process.env.GPT_LIVE_DUCK === '1');
 
   const body = {
     session: {

@@ -8,7 +8,7 @@ work=$(mktemp -d)
 while :; do
   until docker exec "$c" test -s /gl-io/body.json 2>/dev/null; do sleep 0.3; done
   docker exec "$c" sh -c 'cat /gl-io/body.json && rm /gl-io/body.json' > "$work/offer.json"
-  journal call briefing > "$work/briefing.md"
+  ${JOURNAL:-journal} call briefing > "$work/briefing.md"
   python3 -c "
 import json
 body=json.load(open('$work/offer.json'))
