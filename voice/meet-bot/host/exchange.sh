@@ -5,7 +5,11 @@
 c=${1:?usage: exchange.sh <container>}
 work=$(mktemp -d)
 while :; do
-  until docker exec "$c" test -s /gl-io/body.json 2>/dev/null; do sleep 0.3; done
+  until docker exec "$c" test -s /gl-io/body.json 2>/dev/null; do
+    # A stopped container has no session to serve, so the loop ends with it.
+    [ "$(docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null)" = true ] || exit 0
+    sleep 0.3
+  done
   docker exec "$c" sh -c 'cat /gl-io/body.json && rm /gl-io/body.json' > "$work/body.json"
   journal secret run 78 --stdin "header = \"Authorization: Bearer {key}\"
 header = \"Content-Type: application/json\"
