@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pagePhase, StateLog } from './phase.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import { askJournal, NO_ANSWER } from './journal-ask.mjs';
 import { wavLevels, loudestBetween, secondsAbove, toneWav, silenceWav, percentile, recordersListed, FLOOR_DB } from './levels.mjs';
 
 const look = (text, inCall = false, closed = false) => ({ text, inCall, closed });
@@ -70,4 +73,19 @@ test('median and p95 are nearest-rank values of the samples', () => {
   assert.equal(percentile([300, 100, 200], 0.5), 200);
   assert.equal(percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 0.95), 10);
   assert.ok(Number.isNaN(percentile([], 0.5)));
+});
+
+test('a delegated question is left for the host and the answer it puts back is what the bot speaks', async () => {
+  const io = fs.mkdtempSync(`${os.tmpdir()}/gl-io-`);
+  const asked = askJournal(io, 'call/1', 'Is release week 48 on staging?', 5000, 10);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(JSON.parse(fs.readFileSync(`${io}/questions/call_1.json`, 'utf8')), { id: 'call_1', question: 'Is release week 48 on staging?' });
+  fs.mkdirSync(`${io}/answers`);
+  fs.writeFileSync(`${io}/answers/call_1.txt`, 'Yes, since this morning.\n');
+  assert.equal(await asked, 'Yes, since this morning.');
+});
+
+test('a delegated question the journal does not answer in time is said to be passed on', async () => {
+  const io = fs.mkdtempSync(`${os.tmpdir()}/gl-io-`);
+  assert.equal(await askJournal(io, 'call_2', 'Who is on call?', 50, 10), NO_ANSWER);
 });

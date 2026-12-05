@@ -28,3 +28,12 @@ Its settings: `MEET_URL`, `BOT_DISPLAY_NAME` (Journal Voice), `MAX_SECONDS` (600
 `signin` runs a plain Chrome, not driven by any program, on the profile in `/app/tmp/profiles`, shown at
 `http://<host>:6080/vnc.html` behind `VNC_PASSWORD`. Sign in there once as the bot's own Google account; `join` then uses
 that profile and joins as that account. Without a signed-in profile it joins as a guest someone in the call admits.
+
+## The journal on the host
+
+`host/exchange.sh <container>` posts each session offer with the key and adds `journal call briefing` to its instructions:
+the journal's plans, tasks, projects, codebases, agents, recent changes and the last `calls.briefing_messages` chat messages
+(100), every secret value masked and quoted code left out. `host/questions.sh <container>` serves the `ask_journal` tool: a
+question the bot leaves in `/gl-io/questions/<id>.json` becomes a journal message to the main agent (`journal call ask`), and
+the agent's reply (`journal call answer <message>`) goes to `/gl-io/answers/<id>.txt` for the bot to speak. The questions are
+read-only: a change asked for in a call goes through the journal's normal workflow as a task.

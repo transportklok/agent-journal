@@ -47,6 +47,7 @@ from journal.features.suggestions.feature import SuggestionsFeature
 from journal.features.record.feature import Record
 from journal.features.health.feature import Health
 from journal.features.voices.feature import Voices
+from journal.features.calls.feature import Calls
 
 from journal.features.library.feature import LibraryFeature
 
@@ -54,5 +55,5 @@ from journal.features.library.feature import LibraryFeature
 class Standard:
     """The features the journal ships with, in the order they register."""
 
-    FEATURES = (Skills, Briefing, Memory, Tasks, Messages, Questions, Plans, Sequences, PausingFeature, Usage, Workers, Laws, Triggers, Checks, Shell, Verification, ReviewingFeature, AliasesFeature, Thinking, Mcp, Secrets, Sharing, Delivery, TemplatesFeature, ReportsFeature, DocsFeature, CollectionsFeature, FlowchartsFeature, DumpsFeature, Pins, Etiquette, Voices, Profiles, Git, EditsFeature, PluginsFeature, Faults, ErrorReports, ClientErrors, PhoneFeature, MigrationFeature, MentionsFeature, SearchFeature, Updates, SuggestionsFeature, LibraryFeature, Schedules, Hydration, Record, Health)
+    FEATURES = (Skills, Briefing, Memory, Tasks, Messages, Questions, Plans, Sequences, PausingFeature, Usage, Workers, Laws, Triggers, Checks, Shell, Verification, ReviewingFeature, AliasesFeature, Thinking, Mcp, Secrets, Sharing, Delivery, TemplatesFeature, ReportsFeature, DocsFeature, CollectionsFeature, FlowchartsFeature, DumpsFeature, Pins, Etiquette, Voices, Calls, Profiles, Git, EditsFeature, PluginsFeature, Faults, ErrorReports, ClientErrors, PhoneFeature, MigrationFeature, MentionsFeature, SearchFeature, Updates, SuggestionsFeature, LibraryFeature, Schedules, Hydration, Record, Health)
 

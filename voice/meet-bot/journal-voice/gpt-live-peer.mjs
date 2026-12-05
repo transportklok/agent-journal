@@ -1,16 +1,12 @@
 // A gpt-live-1.1 session over WebRTC, run by a Chrome of its own: it hears the meeting (meet_in.monitor) and speaks into
 // the bot's microphone (voice_out). The API key is never here: the offer goes to IO_DIR/body.json, the host posts it with
-// the key (host/exchange.sh) and puts the answer in IO_DIR/answer.sdp.
+// the key (host/exchange.sh), which adds the journal's briefing to the instructions, and puts the answer in IO_DIR/answer.sdp.
 import fs from 'node:fs';
 import { chromium } from 'playwright';
+import { askJournal } from './journal-ask.mjs';
 
 const MODEL = process.env.GPT_LIVE_MODEL ?? 'gpt-live-1.1';
 const briefing = fs.readFileSync(new URL('./briefing.md', import.meta.url), 'utf8');
-
-/** The stub for the tool the journal will answer later: the client, not the model, runs it. */
-export function askJournal(question) {
-  return `The journal cannot be asked yet. Tell the person you noted the question "${question}" and will follow up.`;
-}
 
 /** Starts the session; resolves to { send, stop } once the answer is applied. `log` receives every event. */
 export async function startGptLive(ioDir, log) {
@@ -26,13 +22,15 @@ export async function startGptLive(ioDir, log) {
   await page.route('http://localhost/**', (route) => route.fulfill({ contentType: 'text/html', body: '<audio id=out autoplay></audio>' }));
   await page.goto('http://localhost/');
 
-  await page.exposeFunction('glEvent', (text) => {
+  await page.exposeFunction('glEvent', async (text) => {
     const event = JSON.parse(text);
     log({ event: event.type, detail: event });
     const done = event.type === 'response.event' ? event.event : undefined;
     if (done?.type === 'response.output_item.done' && done.item?.type === 'function_call') {
       log({ event: 'tool_call', name: done.item.name, arguments: done.item.arguments });
-      send({ type: 'response.item.create', item: { type: 'function_call_output', call_id: done.item.call_id, output: askJournal(JSON.parse(done.item.arguments).question) } });
+      const output = await askJournal(ioDir, done.item.call_id, JSON.parse(done.item.arguments).question);
+      log({ event: 'tool_answer', call_id: done.item.call_id });
+      send({ type: 'response.item.create', item: { type: 'function_call_output', call_id: done.item.call_id, output } });
       send({ type: 'response.create' });
     }
   });

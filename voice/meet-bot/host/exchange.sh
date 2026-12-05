@@ -1,12 +1,19 @@
 #!/bin/sh
 # Host side of the GPT-Live session: takes the offer the container writes to /gl-io/body.json, posts it to /v1/live/sessions
 # with secret 78 handed to curl alone, and puts the SDP answer in /gl-io/answer.sdp of the container. The key never enters
-# the container. Usage: exchange.sh <container>; serves each new offer until stopped.
+# the container. Each offer's instructions get the journal's briefing (`journal call briefing`, read fresh per session)
+# after the fixed briefing.md. Usage: exchange.sh <container>; serves each new offer until stopped.
 c=${1:?usage: exchange.sh <container>}
 work=$(mktemp -d)
 while :; do
   until docker exec "$c" test -s /gl-io/body.json 2>/dev/null; do sleep 0.3; done
-  docker exec "$c" sh -c 'cat /gl-io/body.json && rm /gl-io/body.json' > "$work/body.json"
+  docker exec "$c" sh -c 'cat /gl-io/body.json && rm /gl-io/body.json' > "$work/offer.json"
+  journal call briefing > "$work/briefing.md"
+  python3 -c "
+import json
+body=json.load(open('$work/offer.json'))
+body['session']['instructions']+='\n\n'+open('$work/briefing.md').read()
+json.dump(body,open('$work/body.json','w'))"
   journal secret run 78 --stdin "header = \"Authorization: Bearer {key}\"
 header = \"Content-Type: application/json\"
 data-binary = \"@$work/body.json\"" -- curl -s -K - https://api.openai.com/v1/live/sessions -o "$work/response.json"
