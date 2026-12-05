@@ -33,9 +33,14 @@ case "${1:-join}" in
     exec node --import tsx /app/journal-voice/join.ts
     ;;
   signin)
-    : "${VNC_PASSWORD:?signin needs VNC_PASSWORD, the password the noVNC page asks for}"
-    x11vnc -storepasswd "$VNC_PASSWORD" /tmp/vnc.pass >/dev/null
-    x11vnc -display "$DISPLAY" -rfbauth /tmp/vnc.pass -rfbport 5900 -localhost -forever -shared -quiet &
+    # With VNC_PASSWORD the noVNC page asks for it; without, the page relies on the basic auth of the edge in front of it.
+    if [ -n "${VNC_PASSWORD:-}" ]; then
+      x11vnc -storepasswd "$VNC_PASSWORD" /tmp/vnc.pass >/dev/null
+      vnc_auth="-rfbauth /tmp/vnc.pass"
+    else
+      vnc_auth="-nopw"
+    fi
+    x11vnc -display "$DISPLAY" $vnc_auth -rfbport 5900 -localhost -forever -shared -quiet &
     websockify --web /usr/share/novnc 6080 localhost:5900 &
     rm -f "$PROFILE_DIR"/Singleton{Lock,Socket,Cookie}
     exec google-chrome --no-sandbox --no-first-run --user-data-dir="$PROFILE_DIR" --start-maximized \
