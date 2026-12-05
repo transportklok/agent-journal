@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pagePhase, StateLog } from './phase.mjs';
-import { wavLevels, loudestBetween, secondsAbove, toneWav, recordersListed, FLOOR_DB } from './levels.mjs';
+import { wavLevels, loudestBetween, secondsAbove, toneWav, silenceWav, recordersListed, FLOOR_DB } from './levels.mjs';
 
 const look = (text, inCall = false, closed = false) => ({ text, inCall, closed });
 
@@ -58,4 +58,10 @@ test('the self-test plays only once every recorder is listed by PulseAudio', () 
   assert.equal(recordersListed('', 2), false);
   assert.equal(recordersListed('3\t1\t5\tprotocol-native.c\ts16le 2ch 44100Hz\n', 2), false);
   assert.equal(recordersListed('3\t1\t5\tx\n4\t2\t6\tx\n', 2), true);
+});
+
+test('the lead-in is a silent WAV of the asked length', () => {
+  const levels = wavLevels(silenceWav(1, 8000));
+  assert.equal(levels.length, 2);
+  assert.ok(levels.every((level) => level.db === FLOOR_DB));
 });

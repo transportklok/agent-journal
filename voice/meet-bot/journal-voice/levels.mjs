@@ -69,6 +69,11 @@ export function toneWav(seconds = 1, hertz = 440, rate = 48000, amplitude = 0.5)
   return buffer;
 }
 
+/** A mono 16-bit PCM WAV of silence, played ahead of speech so a cold sink swallows the silence and not the first words. */
+export function silenceWav(seconds = 1, rate = 48000) {
+  return toneWav(seconds, 440, rate, 0);
+}
+
 /** Where a RIFF chunk's body starts and how long it is; a size past the end (a recording cut off) is read to the end. */
 function chunk(buffer, id) {
   let at = 12;
