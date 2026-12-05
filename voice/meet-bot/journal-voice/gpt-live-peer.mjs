@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import { chromium } from 'playwright';
 import { askJournal } from './journal-ask.mjs';
+import { PAGES, requestPresenting } from './presenting.mjs';
 
 const MODEL = process.env.GPT_LIVE_MODEL ?? 'gpt-live-1.1';
 const briefing = fs.readFileSync(new URL('./briefing.md', import.meta.url), 'utf8');
@@ -28,7 +29,10 @@ export async function startGptLive(ioDir, log) {
     const done = event.type === 'response.event' ? event.event : undefined;
     if (done?.type === 'response.output_item.done' && done.item?.type === 'function_call') {
       log({ event: 'tool_call', name: done.item.name, arguments: done.item.arguments });
-      const output = await askJournal(ioDir, done.item.call_id, JSON.parse(done.item.arguments).question, Number(process.env.ASK_JOURNAL_SECONDS ?? '120') * 1000);
+      const args = JSON.parse(done.item.arguments || '{}');
+      const output = done.item.name === 'present_journal' ? requestPresenting(ioDir, { page: args.page })
+        : done.item.name === 'stop_presenting' ? requestPresenting(ioDir, {})
+        : await askJournal(ioDir, done.item.call_id, args.question, Number(process.env.ASK_JOURNAL_SECONDS ?? '120') * 1000);
       log({ event: 'tool_answer', call_id: done.item.call_id, output });
       send({ type: 'response.item.create', item: { type: 'function_call_output', call_id: done.item.call_id, output } });
       send({ type: 'response.create' });
@@ -93,7 +97,11 @@ export async function startGptLive(ioDir, log) {
         type: 'responses',
         responses: {
           model: process.env.GPT_LIVE_DELEGATE_MODEL ?? 'gpt-5.6-terra',
-          tools: [{ type: 'function', name: 'ask_journal', description: 'Asks the journal a question the briefing does not answer.', parameters: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] } }],
+          tools: [
+            { type: 'function', name: 'ask_journal', description: 'Asks the journal a question the briefing does not answer.', parameters: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] } },
+            { type: 'function', name: 'present_journal', description: 'Presents a Journal page in the Meet when someone asks to see it.', parameters: { type: 'object', properties: { page: { type: 'string', enum: Object.keys(PAGES) } }, required: ['page'] } },
+            { type: 'function', name: 'stop_presenting', description: 'Stops presenting the Journal page when someone asks.', parameters: { type: 'object', properties: {} } },
+          ],
           tool_choice: 'auto',
         },
       },

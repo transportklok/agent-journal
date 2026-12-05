@@ -5,8 +5,7 @@ from journal.features.calls.support.call_briefing import CallBriefing
 from journal.features.calls.support.call_card import CallCard
 from journal.features.calls.support.call_question import CallQuestion
 from journal.features.calls.support.call_state import CallState
-from journal.features.calls.support.meet_spaces import MeetSpaces
-from journal.models.message import Message
+from journal.features.calls.support.call_starter import CallStarter
 from journal.repositories.messages import Messages
 from journal.support.caller import Caller
 from journal.support.rejection import Rejection
@@ -17,8 +16,8 @@ class CallCommand(Command):
 
     noun = "call"
 
-    def __init__(self, briefing: CallBriefing, messages: Messages, spaces: MeetSpaces) -> None:
-        self.call_briefing, self.messages, self.spaces = briefing, messages, spaces
+    def __init__(self, briefing: CallBriefing, messages: Messages, starter: CallStarter) -> None:
+        self.call_briefing, self.messages, self.starter = briefing, messages, starter
 
     def arguments(self, verbs) -> None:
         self.verb(verbs, "start", "the Meet for a call request, created as admin@ the first time and the same Meet each time after").add_argument("--request", required=True, help="the call request's key, the same for each repeat of one request")
@@ -30,22 +29,12 @@ class CallCommand(Command):
         self.verb(verbs, "answer", "the main agent's reply to a question asked in the call").add_argument("n", type=int)
 
     def start(self, args: Namespace, caller: Caller) -> int:
-        card, is_new = self.messages.reserved(CallCard.requested(args.request), caller.actor)
-        if not is_new and CallCard.awaits_creation(card):
+        card = self.starter.started(args.request, caller.actor)
+        if CallCard.state(card) in (CallState.FAILED, CallState.LOGIN_EXPIRED):
+            raise Rejection(card.text)
+        if CallCard.awaits_creation(card):
             raise Rejection(f"the Meet of call {card.id} is still being created: ask again in a moment")
-        if CallCard.meeting_uri(card):
-            print(f"call {card.id}: {CallCard.meeting_uri(card)}")
-            return 0
-        return self.created(card, caller)
-
-    def created(self, card: Message, caller: Caller) -> int:
-        try:
-            space = self.spaces.created()
-        except Rejection as refusal:
-            self.messages.save(CallCard.failed(card, str(refusal)), caller.actor)
-            raise
-        card = self.messages.save(CallCard.created(card, space), caller.actor)
-        print(f"call {card.id}: {space.meeting_uri}")
+        print(f"call {card.id}: {CallCard.meeting_uri(card)}")
         return 0
 
     def state(self, args: Namespace, caller: Caller) -> int:

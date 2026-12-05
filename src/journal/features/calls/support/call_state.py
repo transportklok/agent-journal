@@ -10,13 +10,18 @@ class CallState(StrEnum):
     LOBBY = "lobby"
     ADMITTED = "admitted"
     JOINED = "joined"
+    LIVE = "live"
     DENIED = "denied"
     ENDED = "ended"
     LOGIN_EXPIRED = "login_expired"
 
     @classmethod
     def reported(cls) -> tuple["CallState", ...]:
-        return (cls.LOBBY, cls.ADMITTED, cls.JOINED, cls.DENIED, cls.ENDED, cls.LOGIN_EXPIRED)
+        return (cls.LOBBY, cls.ADMITTED, cls.JOINED, cls.LIVE, cls.DENIED, cls.ENDED, cls.LOGIN_EXPIRED)
+
+    @classmethod
+    def open(cls) -> tuple["CallState", ...]:
+        return (cls.CREATING, cls.READY, cls.LOBBY, cls.ADMITTED, cls.JOINED, cls.LIVE)
 
     def said(self) -> str:
         return {
@@ -26,7 +31,8 @@ class CallState(StrEnum):
             CallState.LOBBY: "the bot is waiting in the lobby for someone to let it in",
             CallState.ADMITTED: "the bot was let in",
             CallState.JOINED: "the bot is in the call",
+            CallState.LIVE: "the bot hears and speaks in the call",
             CallState.DENIED: "the bot was refused entry to the call",
             CallState.ENDED: "the bot left the call",
-            CallState.LOGIN_EXPIRED: "the bot's Google login has expired, so it cannot join; sign it in again",
+            CallState.LOGIN_EXPIRED: "the Google login has expired, so the call cannot go ahead; log in again on the Secrets page",
         }[self]

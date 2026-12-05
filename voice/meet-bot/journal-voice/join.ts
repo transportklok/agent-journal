@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { MeetBot } from '../src/bot/MeetBot.js';
 import { pagePhase, StateLog } from './phase.mjs';
 import { startGptLive } from './gpt-live-peer.mjs';
+import { pageUrl, takeRequest, TAB_TITLE } from './presenting.mjs';
 import { wavLevels, loudestBetween, secondsAbove, silenceWav } from './levels.mjs';
 
 const run = promisify(execFile);
@@ -41,7 +42,37 @@ class JournalVoiceBot extends MeetBot {
   /** Clicks Join now or Ask to join when the pre-join page is still showing, for a click upstream's join missed. */
   async pressJoin(): Promise<void> {
     const button = this.page?.getByRole('button', { name: /^(join now|ask to join)$/i }).first();
-    if (button && (await button.isVisible().catch(() => false))) await button.click({ timeout: 5000 }).catch(() => {});
+    if (button && (await button.isVisible().catch(() => false))) return button.click({ timeout: 5000 }).catch(() => {});
+    // The same Google account already in the call (often the user as admin@): Switch here would take that seat away, so
+    // the bot joins beside it instead.
+    const other = this.page?.getByRole('button', { name: /other ways to join/i }).first();
+    if (!other || !(await other.isVisible().catch(() => false))) return;
+    await other.click({ timeout: 5000 }).catch(() => {});
+    await this.page?.getByRole('menuitem', { name: /join here too/i }).or(this.page.getByRole('button', { name: /join here too/i })).first().click({ timeout: 5000 }).catch(() => {});
+  }
+
+  /** Opens the Journal page as a tab titled for Chrome's tab auto-select and presents it with Meet's Present button. */
+  async present(url: string, name: string): Promise<boolean> {
+    if (!this.page) return false;
+    const tab = await this.page.context().newPage();
+    await tab.goto(url, { waitUntil: 'domcontentloaded' }).catch(() => {});
+    await tab.evaluate(([title, label]) => {
+      document.title = title;
+      new MutationObserver(() => document.title !== title && (document.title = title)).observe(document.querySelector('title') ?? document.head, { childList: true, subtree: true });
+      const badge = Object.assign(document.createElement('div'), { textContent: label });
+      badge.style.cssText = 'position:fixed;top:8px;right:8px;z-index:99999;padding:6px 10px;border-radius:6px;background:#1a73e8;color:#fff;font:600 14px sans-serif';
+      document.body.append(badge);
+    }, [TAB_TITLE, `Journal: ${name}`]);
+    await this.page.bringToFront();
+    await this.page.getByRole('button', { name: /present now|share screen/i }).first().click({ timeout: 5000 }).catch(() => {});
+    await this.page.getByRole('menuitem', { name: /a tab/i }).first().click({ timeout: 3000 }).catch(() => {});
+    return this.page.getByRole('button', { name: /stop presenting/i }).first().isVisible({ timeout: 8000 }).catch(() => false);
+  }
+
+  /** Stops presenting and closes the Journal tab. */
+  async stopPresenting(): Promise<void> {
+    await this.page?.getByRole('button', { name: /stop presenting/i }).first().click({ timeout: 5000 }).catch(() => {});
+    for (const tab of this.page?.context().pages() ?? []) if (tab !== this.page && (await tab.title().catch(() => '')) === TAB_TITLE) await tab.close().catch(() => {});
   }
 
   /** Clicks Leave call. */
@@ -104,6 +135,10 @@ async function say(): Promise<void> {
 }
 
 await bot.join({ camera: false, microphone: true });
+if (bot.record.status === 'failed') {
+  await bot.pressJoin();
+  await new Promise((resolve) => setTimeout(resolve, 6000));
+}
 console.log(JSON.stringify({ upstream_status: bot.record.status, error: bot.record.error ?? null }));
 // A signed-in profile never sees the guest name field: reaching it means the Google login expired, so the bot leaves
 // at once and says so instead of knocking as a guest.
@@ -111,7 +146,7 @@ if (process.env.EXPECT_SIGNED_IN !== '0' && bot.getLogs().some((entry: { message
   await observe('login-expired');
 }
 
-while (bot.record.status !== 'failed' && !states.has('ended')) {
+while ((bot.record.status !== 'failed' || (await bot.look()).inCall) && !states.has('ended')) {
   await bot.pressJoin();
   await observe(pagePhase(await bot.look()));
   if (states.has('joined') && !recorder) {
@@ -122,8 +157,24 @@ while (bot.record.status !== 'failed' && !states.has('ended')) {
   }
   if (process.env.GPT_LIVE === '1' && states.has('joined') && !live) {
     await fs.mkdir('/gl-io', { recursive: true });
-    live = await startGptLive('/gl-io', (event: object) => fs.appendFile(`${out}/gpt-live-events.jsonl`, `${JSON.stringify({ ...event, t: Date.now() })}\n`));
+    live = await startGptLive('/gl-io', (event: { event: string }) => {
+      // The session has started: the bot now hears the meeting and speaks into it, which the waiting tab waits for.
+      if (event.event === 'session.started') console.log(JSON.stringify({ state: 'live', at: new Date().toISOString(), meeting: meetingUrl }));
+      return fs.appendFile(`${out}/gpt-live-events.jsonl`, `${JSON.stringify({ ...event, t: Date.now() })}\n`);
+    });
     console.log(JSON.stringify({ gpt_live: 'started' }));
+  }
+  if (await fs.rm('/gl-io/snapshot').then(() => true, () => false)) await bot.screenshot(`${out}/snapshot-${Date.now()}.png`);
+  const request = states.has('joined') ? takeRequest('/gl-io') : undefined;
+  if (request?.page !== undefined) {
+    await bot.stopPresenting();
+    const presented = await bot.present(pageUrl(process.env.JOURNAL_URL ?? 'http://127.0.0.1:8421', request.page), request.page);
+    console.log(JSON.stringify({ presenting: request.page, shown: presented, at: new Date().toISOString() }));
+    await bot.screenshot(`${out}/presenting-${request.page}.png`);
+  } else if (request) {
+    await bot.stopPresenting();
+    console.log(JSON.stringify({ presenting: null, at: new Date().toISOString() }));
+    await bot.screenshot(`${out}/presenting-stopped.png`);
   }
   if (recorder && spoke.length < sayTimes && Date.now() >= nextSayAt) {
     await say();
