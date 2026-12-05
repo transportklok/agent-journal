@@ -9,6 +9,7 @@ image=${3:-journal-voice}
 c="journal-voice-call-$call"
 here=$(dirname "$0")
 docker run -d --name "$c" --shm-size=1g -v journal-voice-profile:/app/tmp/profiles/journal-voice -e MEET_URL="$url" \
+  -e MEET_CHROME_PATH=/app/journal-voice/chrome-present.sh -e JOURNAL_URL="${JOURNAL_URL:-http://127.0.0.1:8421}" --network host -e DISPLAY=":$((100 + call % 800))" \
   -e GPT_LIVE="${GPT_LIVE:-1}" -e SAY_TIMES=0 -e MAX_SECONDS="${MAX_SECONDS:-1800}" "$image" join >/dev/null || exit 1
 setsid nohup sh "$here/exchange.sh" "$c" >/dev/null 2>&1 < /dev/null &
 setsid nohup sh "$here/questions.sh" "$c" 300 >/dev/null 2>&1 < /dev/null &
