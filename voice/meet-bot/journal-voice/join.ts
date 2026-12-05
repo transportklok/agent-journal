@@ -5,6 +5,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
 import { MeetBot } from '../src/bot/MeetBot.js';
 import { pagePhase, StateLog } from './phase.mjs';
+import { startGptLive } from './gpt-live-peer.mjs';
 import { wavLevels, loudestBetween, secondsAbove, silenceWav } from './levels.mjs';
 
 const run = promisify(execFile);
@@ -12,6 +13,18 @@ const SPEECH_DB = -45;
 
 /** MeetBot with a look at the page and a way to leave the call. */
 class JournalVoiceBot extends MeetBot {
+  /** Clicks Continue as guest, the step Meet now puts before the name field, then lets upstream fill the name. */
+  // @ts-ignore upstream declares this method private; the join calls it by name
+  protected async fillGuestNameIfNeeded(displayName: string): Promise<void> {
+    const guest = this.page?.getByRole('button', { name: /continue as guest/i }).first();
+    if (guest && (await guest.isVisible().catch(() => false))) {
+      await guest.click({ timeout: 5000 }).catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    // @ts-ignore see above
+    await super.fillGuestNameIfNeeded(displayName);
+  }
+
   /** What the page shows now. */
   async look(): Promise<{ text: string; inCall: boolean; closed: boolean }> {
     if (!this.page || this.page.isClosed()) return { text: '', inCall: false, closed: true };
@@ -25,6 +38,12 @@ class JournalVoiceBot extends MeetBot {
     if (this.page && !this.page.isClosed()) await this.page.screenshot({ path }).catch(() => {});
   }
 
+  /** Clicks Join now or Ask to join when the pre-join page is still showing, for a click upstream's join missed. */
+  async pressJoin(): Promise<void> {
+    const button = this.page?.getByRole('button', { name: /^(join now|ask to join)$/i }).first();
+    if (button && (await button.isVisible().catch(() => false))) await button.click({ timeout: 5000 }).catch(() => {});
+  }
+
   /** Clicks Leave call. */
   async leave(): Promise<void> {
     await this.page?.getByRole('button', { name: /leave call/i }).first().click({ timeout: 5000 }).catch(() => {});
@@ -32,7 +51,9 @@ class JournalVoiceBot extends MeetBot {
 }
 
 const out = process.env.OUT_DIR ?? '/out';
-const meetingUrl = process.env.MEET_URL ?? '';
+const requestedUrl = process.env.MEET_URL ?? '';
+// A signed-in account's own language hides the English buttons upstream looks for, so the page is asked in English.
+const meetingUrl = requestedUrl && !requestedUrl.includes('hl=') ? `${requestedUrl}${requestedUrl.includes('?') ? '&' : '?'}hl=en` : requestedUrl;
 if (!/^https:\/\/meet\.google\.com\/[a-z0-9-]+/.test(meetingUrl)) {
   console.error('MEET_URL must be a https://meet.google.com/... link');
   process.exit(2);
@@ -60,6 +81,7 @@ const spoke: { from: number; to: number }[] = [];
 let recorder: ChildProcess | undefined;
 let recordingStartedAt = 0;
 let nextSayAt = 0;
+let live: { stop: () => Promise<void> } | undefined;
 const deadline = Date.now() + maxSeconds * 1000;
 
 /** Records each state the phase moves the bot into: a line on stdout, a line in states.jsonl and a screenshot. */
@@ -85,12 +107,18 @@ await bot.join({ camera: false, microphone: true });
 console.log(JSON.stringify({ upstream_status: bot.record.status, error: bot.record.error ?? null }));
 
 while (bot.record.status !== 'failed' && !states.has('ended')) {
+  await bot.pressJoin();
   await observe(pagePhase(await bot.look()));
   if (states.has('joined') && !recorder) {
     recorder = spawn('parecord', ['--device=meet_in.monitor', '--file-format=wav', heardWav], { stdio: 'inherit' });
     recordingStartedAt = Date.now();
     nextSayAt = Date.now() + 3000;
     await bot.ensureMicrophoneEnabled().catch(() => {});
+  }
+  if (process.env.GPT_LIVE === '1' && states.has('joined') && !live) {
+    await fs.mkdir('/gl-io', { recursive: true });
+    live = await startGptLive('/gl-io', (event: object) => fs.appendFile(`${out}/gpt-live-events.jsonl`, `${JSON.stringify({ ...event, t: Date.now() })}\n`));
+    console.log(JSON.stringify({ gpt_live: 'started' }));
   }
   if (recorder && spoke.length < sayTimes && Date.now() >= nextSayAt) {
     await say();
@@ -108,6 +136,7 @@ while (bot.record.status !== 'failed' && !states.has('ended')) {
   await new Promise((resolve) => setTimeout(resolve, 1000));
 }
 
+await live?.stop();
 if (recorder && recorder.exitCode === null) {
   recorder.kill('SIGINT');
   await new Promise((resolve) => recorder!.once('exit', resolve));

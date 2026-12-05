@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Starts the virtual display and the audio graph, then one mode:
 #   selftest  proves the audio graph without a meeting (selftest.mjs)
+#   gptlive   scripted meeting for GPT-Live over WebRTC; the host's host/exchange.sh does the key-bearing request
 #   join      joins MEET_URL with upstream's MeetBot on the profile in PROFILE_DIR (join.ts)
 #   signin    a plain Chrome on the same profile, shown through noVNC on port 6080, to sign in to Google once
 # Audio graph: Chrome plays the meeting into the sink meet_in, recorded from meet_in.monitor; the bot speaks into the sink
@@ -29,20 +30,28 @@ case "${1:-join}" in
   selftest)
     exec node /app/journal-voice/selftest.mjs
     ;;
+  gptlive)
+    exec node /app/journal-voice/gpt-live-selftest.mjs
+    ;;
   join)
     exec node --import tsx /app/journal-voice/join.ts
     ;;
   signin)
-    : "${VNC_PASSWORD:?signin needs VNC_PASSWORD, the password the noVNC page asks for}"
-    x11vnc -storepasswd "$VNC_PASSWORD" /tmp/vnc.pass >/dev/null
-    x11vnc -display "$DISPLAY" -rfbauth /tmp/vnc.pass -rfbport 5900 -localhost -forever -shared -quiet &
+    # With VNC_PASSWORD the noVNC page asks for it; without, the page relies on the basic auth of the edge in front of it.
+    if [ -n "${VNC_PASSWORD:-}" ]; then
+      x11vnc -storepasswd "$VNC_PASSWORD" /tmp/vnc.pass >/dev/null
+      vnc_auth="-rfbauth /tmp/vnc.pass"
+    else
+      vnc_auth="-nopw"
+    fi
+    x11vnc -display "$DISPLAY" $vnc_auth -rfbport 5900 -localhost -forever -shared -quiet &
     websockify --web /usr/share/novnc 6080 localhost:5900 &
     rm -f "$PROFILE_DIR"/Singleton{Lock,Socket,Cookie}
     exec google-chrome --no-sandbox --no-first-run --user-data-dir="$PROFILE_DIR" --start-maximized \
       https://accounts.google.com/
     ;;
   *)
-    echo "unknown mode $1: selftest, join or signin" >&2
+    echo "unknown mode $1: selftest, gptlive, join or signin" >&2
     exit 2
     ;;
 esac
