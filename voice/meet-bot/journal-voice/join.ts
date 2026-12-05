@@ -5,7 +5,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
 import { MeetBot } from '../src/bot/MeetBot.js';
 import { pagePhase, StateLog } from './phase.mjs';
-import { wavLevels, loudestBetween, secondsAbove } from './levels.mjs';
+import { wavLevels, loudestBetween, secondsAbove, silenceWav } from './levels.mjs';
 
 const run = promisify(execFile);
 const SPEECH_DB = -45;
@@ -43,8 +43,10 @@ const sayGapSeconds = Number(process.env.SAY_GAP_SECONDS ?? '20');
 const sentence = process.env.TEST_SENTENCE ?? 'This is Journal Voice. If you can hear this sentence, the bot can speak in this meeting.';
 const sentenceWav = `${out}/sentence.wav`;
 const heardWav = `${out}/heard.wav`;
+const leadInWav = `${out}/lead-in.wav`;
 
 await fs.mkdir(out, { recursive: true });
+await fs.writeFile(leadInWav, silenceWav());
 await run('espeak-ng', ['-v', 'en-us', '-s', '150', '-w', sentenceWav, sentence]);
 
 const bot = new JournalVoiceBot({
@@ -71,8 +73,9 @@ async function observe(phase: string): Promise<void> {
   }
 }
 
-/** Says the test sentence into the bot's microphone and keeps when, in seconds of the recording. */
+/** Says the test sentence into the bot's microphone after a silent lead-in, and keeps when, in seconds of the recording. */
 async function say(): Promise<void> {
+  await run('paplay', ['--device=voice_out', leadInWav]);
   const from = (Date.now() - recordingStartedAt) / 1000;
   await run('paplay', ['--device=voice_out', sentenceWav]);
   spoke.push({ from, to: (Date.now() - recordingStartedAt) / 1000 });

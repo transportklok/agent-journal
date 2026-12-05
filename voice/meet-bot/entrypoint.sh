@@ -20,6 +20,11 @@ for _ in $(seq 1 40); do pactl info >/dev/null 2>&1 && break; sleep 0.25; done
 pactl set-default-sink meet_in
 pactl set-default-source voice_mic
 
+# The first stream into a cold sink is lost, so each sink first carries a second of silence.
+for sink in meet_in voice_out; do
+  head -c 96000 /dev/zero | pacat --playback --device="$sink" --format=s16le --rate=48000 --channels=1
+done
+
 case "${1:-join}" in
   selftest)
     exec node /app/journal-voice/selftest.mjs

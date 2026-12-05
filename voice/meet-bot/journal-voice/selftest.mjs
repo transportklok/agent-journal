@@ -23,14 +23,17 @@ async function recordersRunning(count) {
   throw new Error(`${count} recorders never connected to PulseAudio`);
 }
 
-/** The loudest level each source records while the tone plays into the sink. */
+/** The loudest level each source records while the tone plays twice into the sink, the first play warming a cold sink. */
 async function playInto(sink, sources) {
   const recorders = sources.map((source) => {
     const file = `${out}/selftest-${sink}-${source}.wav`;
     return { source, file, process: spawn('parecord', [`--device=${source}`, '--file-format=wav', file]) };
   });
   await recordersRunning(sources.length);
-  await run('paplay', [`--device=${sink}`, `${out}/selftest-tone.wav`]);
+  for (let play = 0; play < 2; play++) {
+    await run('paplay', [`--device=${sink}`, `${out}/selftest-tone.wav`]);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
   await new Promise((resolve) => setTimeout(resolve, 500));
   const graph = await run('pactl', ['list', 'short', 'sources']);
   const outputs = await run('pactl', ['list', 'short', 'source-outputs']);
