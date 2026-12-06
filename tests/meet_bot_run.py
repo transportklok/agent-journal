@@ -82,7 +82,8 @@ def test_every_paid_session_is_gated_capped_and_hung_up():
     peer = (voice / "gpt-live-peer.mjs").read_text()
     stop = peer[peer.index("async function stop()"):]
     assert stop.index("window.pc.close()") < stop.index("browser.close()")
-    assert "if (!tools.take())" in peer
+    assert "await answerToolCall(done.item, { ioDir, tools," in peer
+    assert "if (!tools.take())" in (voice / "delegation.mjs").read_text()
 
 
 REFUSAL = "a worker may not run journal call {verb}: WorkerHelper names the verbs it runs"
