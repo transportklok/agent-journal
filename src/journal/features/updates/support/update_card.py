@@ -47,6 +47,11 @@ class UpdateCard:
         update = self.paused()
         return update if update is not None and ProcessCheck.is_running(update.pid) else None
 
+    def covering(self) -> UpdatePause | None:
+        """The update the viewer's cover shows: a running one, until its restart waits so long on running work that the journal is better used than covered."""
+        update = self.running()
+        return update if update is not None and update.covers(self.time_source.seconds()) else None
+
     def clear(self) -> None:
         self.path.unlink(missing_ok=True)
 

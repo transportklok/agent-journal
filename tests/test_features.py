@@ -3481,6 +3481,24 @@ def test_an_update_holds_its_mark_until_the_journal_runs_the_version_it_went_to(
     assert threshold.paused().pid == os.getpid(), "and a new update goes ahead over it, rather than waiting out the quarter hour"
 
 
+
+def test_an_update_whose_restart_waits_on_running_work_takes_the_cover_down_after_five_minutes(app: App):
+    """6 Dec: install.sh installed the new version and its restart waited on running outputs; the cover hid the journal until the supervisor restarted it by hand, twice."""
+    import time as timing
+    from journal.features.updates.support.update_card import UpdateCard
+    from journal.features.updates.support.update_pause import COVER_SECONDS, UpdatePause
+    from journal.http.controllers.journal import JournalController
+    card = app.container.get(UpdateCard)
+    updating = updating_with(app, Source("v4.0.0", "v4.99.0"), Installer(), auto=False)
+    card.write(UpdatePause("4.0.0", "4.99.0", "Updating the journal to the latest version", timing.time() - 60, os.getpid()))
+    assert updating.data().updating == "4.99.0", "an update a minute old covers the journal while it installs and restarts"
+    card.write(UpdatePause("4.0.0", "4.99.0", "Updating the journal to the latest version", timing.time() - COVER_SECONDS - 1, os.getpid()))
+    assert updating.data().updating == "" and updating.data().step == "", "past five minutes the journal is shown, though its restart still waits"
+    assert card.running() is not None, "the update still holds its mark, so no second update starts beside it"
+    summary = app.container.get(JournalController).summary(None).body
+    assert summary["updating"] == "", "the page's summary lets the cover go as well"
+
+
 def failed_path(app: App, version: str) -> dict:
     from journal.features.updates.support.update_path_file import UpdatePathFile
     record = {"from": version, "to": "4.99.0", "steps": ["4.98.0"], "reached": version, "failed": "4.98.0"}
