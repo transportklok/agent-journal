@@ -133,6 +133,16 @@ test('the bot leaves once it has been alone for the grace after the others left,
   assert.equal(attendance.leaveReason(50_000), 'alone');
 });
 
+test('a call the page stops showing after the user was in it counts as alone, so the bot leaves after the grace', () => {
+  const attendance = new Attendance({ graceMs: 10_000, waitMs: 120_000 });
+  attendance.see(1, 0);
+  attendance.see(null, 5000);
+  assert.equal(attendance.leaveReason(14_999), undefined);
+  assert.equal(attendance.othersPresent(), false);
+  attendance.see(null, 20_000);
+  assert.equal(attendance.leaveReason(20_000), 'alone');
+});
+
 test('a bot nobody joins leaves after the wait, and an unread call never sends it away', () => {
   const alone = new Attendance({ graceMs: 10_000, waitMs: 120_000 });
   alone.see(0, 0);

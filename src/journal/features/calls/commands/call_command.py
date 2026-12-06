@@ -25,7 +25,10 @@ class CallCommand(Command):
         state.add_argument("call", type=int)
         state.add_argument("state", choices=[s.value for s in CallState.reported()])
         self.verb(verbs, "briefing", "the Markdown briefing Journal Voice answers from, built from the journal record, without secrets or repository content")
-        self.verb(verbs, "ask", "leave a question asked in the call for the main agent, as a message it answers by a reply").add_argument("question")
+        ask = self.verb(verbs, "ask", "leave a question asked in the call for the main agent, as a message it answers by a reply, which is pushed to the bot's container when --container and --question-id say where")
+        ask.add_argument("question")
+        ask.add_argument("--container", default="")
+        ask.add_argument("--question-id", default="")
         self.verb(verbs, "answer", "the main agent's reply to a question asked in the call").add_argument("n", type=int)
 
     def start(self, args: Namespace, caller: Caller) -> int:
@@ -50,7 +53,7 @@ class CallCommand(Command):
         return 0
 
     def ask(self, args: Namespace, caller: Caller) -> int:
-        message = self.messages.posted(CallQuestion.message(args.question), caller.actor)
+        message = self.messages.posted(CallQuestion.message(args.question, args.container, args.question_id), caller.actor)
         print(f"message {message.id}")
         return 0
 
