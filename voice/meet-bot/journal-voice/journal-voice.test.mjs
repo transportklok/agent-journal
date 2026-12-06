@@ -6,6 +6,7 @@ import { pagePhase, StateLog, othersIn, Attendance } from './phase.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import { askJournal, NO_ANSWER } from './journal-ask.mjs';
+import { answerToolCall, sessionBody, CHECKING, TOOL_BUDGET_SPENT } from './delegation.mjs';
 import { requestPresenting, takeRequest, pageUrl } from './presenting.mjs';
 import { wavLevels, loudestBetween, secondsAbove, toneWav, silenceWav, percentile, recordersListed, FLOOR_DB } from './levels.mjs';
 
@@ -250,4 +251,53 @@ test('a session answers delegated tool calls only up to its budget', () => {
   const tools = new ToolBudget(2);
   assert.deepEqual([tools.take(), tools.take(), tools.take(), tools.take()], [true, true, false, false]);
   assert.equal(new ToolBudget(0).take(), false);
+});
+
+/** A realtime session stand-in: records each client event the bot sends, with the moment it was sent. */
+function fakeSession() {
+  const sent = [];
+  return { sent, send: async (event) => { sent.push(event); }, log: () => {} };
+}
+
+const askCall = (id) => ({ type: 'function_call', name: 'ask_journal', call_id: id, arguments: JSON.stringify({ question: 'What is the newest log line of task 6850?' }) });
+
+test('the session is told the briefing, which answers overview questions itself and delegates only details', () => {
+  const briefing = fs.readFileSync(new URL('./briefing.md', import.meta.url), 'utf8');
+  const body = sessionBody(briefing, 'v=0', 'gpt-live-1.1', 'gpt-5.6-terra');
+  assert.equal(body.session.instructions, briefing);
+  assert.match(briefing, /Answer every overview question yourself from the journal's briefing below, without calling a tool: what work is in hand/);
+  assert.match(briefing, /Call the tool ask_journal only when someone asks you to ask the journal, or for a detail the briefing does not hold/);
+  assert.doesNotMatch(briefing, /status of a task, a release, a customer or any detail not written here, call the tool/);
+  assert.deepEqual(body.session.delegation.responses.tools.map((t) => t.name), ['ask_journal', 'present_journal', 'stop_presenting']);
+  assert.match(body.session.delegation.responses.tools[0].description, /never for an overview the briefing gives/);
+});
+
+test('a delegated question is spoken as being checked at once, before the journal answers, and the answer is spoken', async () => {
+  const io = fs.mkdtempSync(`${os.tmpdir()}/gl-io-`);
+  const session = fakeSession();
+  const answering = answerToolCall(askCall('call_9'), { ioDir: io, tools: new ToolBudget(8), send: session.send, log: session.log, waitMs: 5000 });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(session.sent, [{ type: 'response.create', response: { instructions: CHECKING } }]);
+  fs.mkdirSync(`${io}/answers`);
+  fs.writeFileSync(`${io}/answers/call_9.txt`, 'Worker 6374 clocked in.\n');
+  await answering;
+  assert.deepEqual(session.sent.slice(1), [
+    { type: 'response.item.create', item: { type: 'function_call_output', call_id: 'call_9', output: 'Worker 6374 clocked in.' } },
+    { type: 'response.create' },
+  ]);
+});
+
+test('a delegated question nobody answers in time is spoken as passed on, never left silent', async () => {
+  const io = fs.mkdtempSync(`${os.tmpdir()}/gl-io-`);
+  const session = fakeSession();
+  await answerToolCall(askCall('call_10'), { ioDir: io, tools: new ToolBudget(8), send: session.send, log: session.log, waitMs: 50 });
+  assert.deepEqual(session.sent.map((e) => e.item?.output ?? e.response?.instructions ?? e.type), [CHECKING, NO_ANSWER, 'response.create']);
+});
+
+test('a delegated question past the budget is answered from the briefing without asking the journal', async () => {
+  const io = fs.mkdtempSync(`${os.tmpdir()}/gl-io-`);
+  const session = fakeSession();
+  await answerToolCall(askCall('call_11'), { ioDir: io, tools: new ToolBudget(0), send: session.send, log: session.log, waitMs: 50 });
+  assert.deepEqual(session.sent, [{ type: 'response.item.create', item: { type: 'function_call_output', call_id: 'call_11', output: TOOL_BUDGET_SPENT } }]);
+  assert.equal(fs.existsSync(`${io}/questions`), false);
 });

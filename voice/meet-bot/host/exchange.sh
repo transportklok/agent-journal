@@ -15,14 +15,21 @@ while [ "$served" -lt "${EXCHANGE_MAX_OFFERS:-1}" ]; do
   done
   docker exec "$c" sh -c 'cat /gl-io/body.json && rm /gl-io/body.json' > "$work/offer.json"
   served=$((served + 1))
-  ${JOURNAL:-journal} call briefing > "$work/briefing.md"
+  # A refused or failed briefing (a shell whose journal role may not run it) must never reach the session as its knowledge:
+  # the container is told, and no paid session starts.
+  if ! ${JOURNAL:-journal} call briefing > "$work/briefing.md" 2> "$work/briefing.err" || ! grep -q '^# Journal briefing' "$work/briefing.md"; then
+    why=$(cat "$work/briefing.md" "$work/briefing.err" | head -c 400)
+    echo "briefing failed: $why" >&2
+    echo "no journal briefing: $why" | docker exec -i "$c" sh -c 'cat > /gl-io/exchange.err'
+    exit 1
+  fi
   echo "briefing refreshed: $(wc -w < "$work/briefing.md") words, $(wc -c < "$work/briefing.md") characters" >&2
   python3 -c "
 import json
 body=json.load(open('$work/offer.json'))
 body['session']['instructions']+='\n\n'+open('$work/briefing.md').read()
 json.dump(body,open('$work/body.json','w'))"
-  journal secret run 78 --stdin "header = \"Authorization: Bearer {key}\"
+  ${JOURNAL:-journal} secret run 78 --stdin "header = \"Authorization: Bearer {key}\"
 header = \"Content-Type: application/json\"
 data-binary = \"@$work/body.json\"" -- curl -s -K - https://api.openai.com/v1/live/sessions -o "$work/response.json"
   if python3 -c "
