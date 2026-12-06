@@ -13,6 +13,5 @@ class PushCallAnswer(Listener[ReplyPosted]):
 
     def handle(self, event: ReplyPosted) -> None:
         question = self.messages.find(event.reply_target)
-        if not CallQuestion.is_question(question):
-            return
-        self.answers.put(question.data["container"], question.data["question_id"], self.messages.find(event.row_id).text)
+        if CallQuestion.is_question(question):
+            self.answers.put(question.data["container"], question.data["question_id"], self.messages.find(event.row_id).text)
