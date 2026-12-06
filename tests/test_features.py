@@ -7912,6 +7912,93 @@ def test_a_worker_cut_from_a_base_keeps_it_when_a_later_instruction_replaces_its
     assert "totals.php" in tree and "main-only.php" not in tree, "the work lands on feature/payroll-v2 and main is not poured in"
 
 
+
+def release_line_made(checkout: Path) -> None:
+    """A release/1.6 in the checkout holding release.php, which main lacks; the checkout back on main."""
+    git_run(checkout, "checkout", "-qb", "release/1.6")
+    committed(checkout, "release.php", "<?php\n// 1.6 only\n")
+    git_run(checkout, "checkout", "-q", "main")
+
+
+def feature_cut(app: App, folder: Path, name: str, base: str) -> None:
+    """What make env feature leaves in a worker's worktree: the repository on a feature branch cut from base, and the feature context recording it."""
+    git_run(folder / name, "checkout", "-qb", "feature/review", base)
+    feature_context_written(app, folder, name, base)
+
+
+def feature_context_written(app: App, folder: Path, name: str, base: str) -> None:
+    """The Make Env feature context in the worker's worktree, recording the repository as cut from base."""
+    (app.config.root / ".git" / "info" / "exclude").write_text(".environments/\n")
+    contexts = folder / ".environments" / "activations"
+    contexts.mkdir(parents=True, exist_ok=True)
+    entry = {"path": name, "repository_id": name, "base_branch": base, "base_kind": "main" if base == "main" else "release", "base_ref": "main"}
+    (contexts / "main.feature.json").write_text(json.dumps({"schema": "make-env.feature.v1", "branch": "feature/review", "repositories": [entry]}))
+
+
+def test_a_rebase_order_keeps_a_worker_cut_from_a_release_line_on_that_line_never_main(app: App, monkeypatch):
+    """Workers 6305, 6346, 6386 and 6394 (Dec 2026) cut mytimeflow from release/1.6 with make env feature, and the journal's rebase moved it onto main: the release code was gone."""
+    root = workspace_made(app, ("mytimeflow",))
+    release_line_made(root / "mytimeflow")
+    _, folder, caller = worktree_worker(app, monkeypatch, "mytimeflow: review the parked stream")
+    feature_cut(app, folder, "mytimeflow", "release/1.6")
+    committed(folder / "mytimeflow", "review.php", "<?php\n")
+    assert proved_and_out(app, caller, "mytimeflow/review.php:1").code == 0
+    committed(root / "mytimeflow", "main-only.php", "<?php\n")
+    ordered = app.console().run(["worker", "rebase"], AGENT)
+    assert ordered.code == 0, ordered.error
+    assert (folder / "mytimeflow" / "release.php").is_file() and (folder / "mytimeflow" / "review.php").is_file(), "the worker keeps release/1.6 and its own work"
+    assert not (folder / "mytimeflow" / "main-only.php").exists(), "main is not poured into the release-line feature"
+    assert git_run(folder / "mytimeflow", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "feature/review"
+
+
+def test_a_worker_cut_from_a_release_line_is_merged_into_that_line_and_main_gets_nothing(app: App, monkeypatch):
+    root = workspace_made(app, ("mytimeflow",))
+    release_line_made(root / "mytimeflow")
+    committed(root / "mytimeflow", "main-only.php", "<?php\n")
+    _, folder, caller = worktree_worker(app, monkeypatch, "mytimeflow: review the parked stream")
+    feature_cut(app, folder, "mytimeflow", "release/1.6")
+    committed(folder / "mytimeflow", "review.php", "<?php\n")
+    assert proved_and_out(app, caller, "mytimeflow/review.php:1").code == 0
+    merged = checked_and_merged(app)
+    assert merged.code == 0, merged.error
+    assert not (root / "mytimeflow" / "review.php").exists() and not (root / "mytimeflow" / "release.php").exists(), "main gets neither the work nor the release line"
+    tree = git_run(root / "mytimeflow", "ls-tree", "--name-only", "release/1.6").stdout
+    assert "review.php" in tree and "main-only.php" not in tree, "the work lands on release/1.6 and main is not poured in"
+
+
+def test_a_release_line_only_origin_holds_is_fetched_as_the_base_the_feature_context_records(app: App, monkeypatch):
+    root = workspace_made(app, ("mytimeflow",))
+    origin = app.config.root.parent / "mytimeflow-origin.git"
+    release_line_made(root / "mytimeflow")
+    git_run(app.config.root.parent, "clone", "-q", "--bare", str(root / "mytimeflow"), str(origin))
+    git_run(root / "mytimeflow", "remote", "add", "-t", "main", "origin", str(origin))
+    git_run(root / "mytimeflow", "fetch", "-q", "origin", "+refs/heads/release/1.6:refs/remotes/origin/release/1.6")
+    _, folder, caller = worktree_worker(app, monkeypatch, "mytimeflow: review the parked stream")
+    git_run(root / "mytimeflow", "branch", "-D", "release/1.6")
+    git_run(folder / "mytimeflow", "checkout", "-qb", "feature/review", "origin/release/1.6")
+    feature_context_written(app, folder, "mytimeflow", "release/1.6")
+    committed(folder / "mytimeflow", "review.php", "<?php\n")
+    assert proved_and_out(app, caller, "mytimeflow/review.php:1").code == 0
+    committed(root / "mytimeflow", "main-only.php", "<?php\n")
+    ordered = app.console().run(["worker", "rebase"], AGENT)
+    assert ordered.code == 0, ordered.error
+    assert (folder / "mytimeflow" / "release.php").is_file() and not (folder / "mytimeflow" / "main-only.php").exists(), "rebased onto origin's release/1.6, never main"
+    assert (app.config.home / "bases" / "mytimeflow" / "release--1.6" / "release.php").is_file(), "the journal checks the line out as the base"
+
+
+def test_a_feature_context_that_records_main_keeps_the_worker_rebasing_onto_main(app: App, monkeypatch):
+    root = workspace_made(app, ("mytimeflow",))
+    release_line_made(root / "mytimeflow")
+    _, folder, caller = worktree_worker(app, monkeypatch, "mytimeflow: review the parked stream")
+    feature_cut(app, folder, "mytimeflow", "main")
+    committed(folder / "mytimeflow", "review.php", "<?php\n")
+    assert proved_and_out(app, caller, "mytimeflow/review.php:1").code == 0
+    committed(root / "mytimeflow", "main-only.php", "<?php\n")
+    ordered = app.console().run(["worker", "rebase"], AGENT)
+    assert ordered.code == 0, ordered.error
+    assert (folder / "mytimeflow" / "main-only.php").is_file() and not (folder / "mytimeflow" / "release.php").exists(), "a main-based feature is rebased onto main"
+    assert not (app.config.home / "bases").exists(), "and no base is made"
+
 def fake_docker(tmp: Path, monkeypatch, stacks: list[tuple[str, Path]]) -> Path:
     """A docker on the search path that lists the stacks given, each with the folder it was started from, and takes one down
     by removing it from the list it reads."""
