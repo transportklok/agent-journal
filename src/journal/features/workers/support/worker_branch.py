@@ -13,9 +13,9 @@ from journal.features.workers.support.worker_repository import PROJECT_FOLDER, W
 from journal.models.worker import Worker
 from journal.support.listener_queue import ListenerQueue
 from journal.support.inner_repositories import InnerRepositories
+from journal.support.timed_git import TimedGit
 from journal.support.rejection import Rejection
 from journal.support.worktree_refs import BASES_REF, TIPS_REF
-from journal.support.timed_git import TimedGit
 from journal.support.worktree import Worktree
 from journal.repositories.environments import Environments
 from journal.repositories.setting_rows import SettingRows
@@ -364,17 +364,54 @@ class WorkerBranch:
         return {line.split()[0]: line.split()[1] for line in ids.stdout.splitlines() if len(line.split()) == 2}
 
     def checkout_blocked(self, repository: WorkerRepository, worker: Worker) -> str:
-        checkout = repository.checkout
-        touched = set(self.git("diff", "--name-only", f"HEAD...{self.tip(repository, worker)}", cwd=checkout).stdout.split())
-        overlap = sorted(repository.path(path) for path in touched & set(self.status_files(checkout)))
+        checkout, tip = repository.checkout, self.tip(repository, worker)
+        held = set(self.held_files(repository, tip))
+        touched = set(self.git("diff", "--name-only", f"HEAD...{tip}", cwd=checkout).stdout.split())
+        overlap = sorted(repository.path(path) for path in touched & set(self.status_files(checkout)) - held)
         if overlap:
             return f"you have uncommitted changes to files they change: {', '.join(overlap)}"
         lying = self.untracked_files(repository, worker)
         return f"its branch adds {', '.join(lying)}, which lie untracked in {repository.label()}: take them out of its branch (git rm --cached in its worktree, then commit) or move the checkout's copies aside, and merge again" if lying else ""
 
     def untracked_files(self, repository: WorkerRepository, worker: Worker) -> list[str]:
-        added = self.git("diff", "--name-only", "--diff-filter=A", f"HEAD...{self.tip(repository, worker)}", cwd=repository.checkout).stdout.split()
-        return sorted(repository.path(path) for path in self.git("ls-files", "--others", "--exclude-standard", "--", *added, cwd=repository.checkout).stdout.split()) if added else []
+        """The files the branch adds that lie untracked in the checkout and differ from the branch's; a copy the branch holds byte for byte blocks nothing, since the merge sets it aside."""
+        tip = self.tip(repository, worker)
+        held = self.held_files(repository, tip)
+        return sorted(repository.path(path) for path in self.lying_files(repository, tip) if path not in held)
+
+    def held_files(self, repository: WorkerRepository, tip: str) -> list[str]:
+        """The untracked checkout copies of files the branch adds that the branch holds byte for byte."""
+        return [path for path in self.lying_files(repository, tip) if self.is_held(repository.checkout, tip, path, repository.checkout / path)]
+
+    def lying_files(self, repository: WorkerRepository, tip: str) -> list[str]:
+        added = self.git("diff", "--name-only", "--diff-filter=A", f"HEAD...{tip}", cwd=repository.checkout).stdout.split()
+        return self.git("ls-files", "--others", "--exclude-standard", "--", *added, cwd=repository.checkout).stdout.split() if added else []
+
+    def is_held(self, checkout: Path, tip: str, path: str, copy: Path) -> bool:
+        """Whether the copy is a plain file with the branch's blob, byte for byte and mode for mode, no checkout filter applied."""
+        if copy.is_symlink() or not copy.is_file():
+            return False
+        hashed = self.git("hash-object", "--no-filters", "--", str(copy), cwd=checkout).stdout.strip()
+        mode = "100755" if copy.stat().st_mode & 0o111 else "100644"
+        listed = self.git("ls-tree", tip, "--", path, cwd=checkout).stdout.split()
+        return bool(hashed) and listed[:3] == [mode, "blob", hashed]
+
+    def held_set_aside(self, repository: WorkerRepository, tip: str, moved: list[tuple[Path, Path]]) -> None:
+        """Moves each untracked checkout copy the branch holds byte for byte into the checkout's git folder, recording each move in moved as it is made; one changed meanwhile goes back."""
+        aside = Path(self.git("rev-parse", "--absolute-git-dir", cwd=repository.checkout).stdout.strip()) / "journal-held" / tip
+        for path in self.held_files(repository, tip):
+            place, kept = repository.checkout / path, aside / path
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            place.rename(kept)
+            moved.append((place, kept))
+            if not self.is_held(repository.checkout, tip, path, kept):
+                kept.rename(place)
+                moved.remove((place, kept))
+
+    def held_put_back(self, moved: list[tuple[Path, Path]]) -> None:
+        for place, kept in moved:
+            if kept.exists() and not place.exists() and not place.is_symlink():
+                kept.rename(place)
 
     def branch_untracked_files(self, worker: Worker) -> list[str]:
         return [path for repository in self.repositories(worker) for path in self.untracked_files(repository, worker)]
@@ -553,12 +590,29 @@ class WorkerBranch:
         return self.carry.taken_in(repository.checkout, self.tip(repository, worker)) if self.carry.is_on() else self.checkout_merged(repository, worker)
 
     def checkout_merged(self, repository: WorkerRepository, worker: Worker) -> str:
-        merged = self.git("merge", "--no-edit", self.tip(repository, worker), cwd=repository.checkout)
+        """Merges the worker's tip into the checkout, its held copies set aside for the merge and put back unless the merge stands."""
+        tip, moved, clashing = self.tip(repository, worker), [], "the merge did not finish"
+        try:
+            self.held_set_aside(repository, tip, moved)
+            clashing = self.merged_tip(repository, tip)
+        finally:
+            self.held_settled(moved, clashing)
+        return clashing
+
+    def merged_tip(self, repository: WorkerRepository, tip: str) -> str:
+        merged = self.git("merge", "--no-edit", tip, cwd=repository.checkout)
         if merged.returncode == 0:
             return ""
         clashing = self.conflicts(repository.checkout) or (merged.stderr.strip().splitlines() or ["git refused"])[-1]
         self.git("merge", "--abort", cwd=repository.checkout)
         return clashing
+
+    def held_settled(self, moved: list[tuple[Path, Path]], clashing: str) -> None:
+        if clashing:
+            self.held_put_back(moved)
+            return
+        for _, kept in moved:
+            kept.unlink()
 
     def conflicts(self, folder: Path) -> str:
         return ", ".join(self.git("diff", "--name-only", "--diff-filter=U", cwd=folder).stdout.split())
