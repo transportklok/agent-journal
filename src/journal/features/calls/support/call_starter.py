@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from journal.features.calls.calls_options import CallsOptions
 from journal.features.calls.support.call_bot import CallBot
@@ -21,11 +21,19 @@ class CallStarter:
         self.messages, self.spaces, self.bot, self.settings, self.time_source = messages, spaces, bot, settings, time_source
 
     def started(self, request: str, actor: Actor) -> Message:
-        since = self.time_source.moment() - timedelta(hours=self.settings.integer(CallsOptions.OPEN_HOURS))
+        now = self.time_source.moment()
+        since = now - timedelta(hours=self.settings.integer(CallsOptions.OPEN_HOURS))
         card, is_new = self.messages.call_reserved(CallCard.requested(request), tuple(CallState.open()), since, actor)
+        if not is_new and self.bot_never_came(card, now):
+            self.messages.save(CallCard.moved(card, CallState.ENDED), actor)
+            card, is_new = self.messages.call_reserved(CallCard.requested(request), tuple(CallState.open()), since, actor)
         if is_new or (not CallCard.meeting_uri(card) and not CallCard.awaits_creation(card)):
             return self.created(card, actor)
         return card
+
+    def bot_never_came(self, card: Message, now: datetime) -> bool:
+        """A call whose Meet is ready but whose bot reported nothing within calls.bot_sign_seconds, so it is no call going on."""
+        return CallCard.awaits_bot(card) and now - card.update_time > timedelta(seconds=self.settings.integer(CallsOptions.BOT_SIGN_SECONDS))
 
     def created(self, card: Message, actor: Actor) -> Message:
         try:
