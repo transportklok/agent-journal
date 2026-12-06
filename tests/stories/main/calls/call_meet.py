@@ -62,3 +62,16 @@ def test_a_call_start_launches_the_bot_for_that_call_and_meet_with_the_moment_th
     assert (int(number), meet) == (call, "https://meet.google.com/abc-defg-000")
     assert float(opened) > 0
     story.expect_stack(story.agents.subject, Ready)
+
+
+@story(WorkingAgent, mode=BUILDER_MODE, subject=AgentRole.MAIN)
+@setting(CallsOptions.BOT_SIGN_SECONDS, 120)
+def test_a_call_whose_bot_never_reported_is_no_longer_going_on_so_the_next_request_gets_a_new_meet(story):
+    stand_in = story.google_meet_answers(VALID_REFRESH)
+    story.user_types("call start --request phone-1").expect_command_text("https://meet.google.com/abc-defg-000")
+    stale = story.created_number("call")
+    story.time_travel(seconds=121)
+    story.user_types("call start --request phone-2").expect_command_text("https://meet.google.com/abc-defg-001")
+    story.expect_message(stale, text="Journal Voice call https://meet.google.com/abc-defg-000: the bot left the call")
+    story.expect_meets_created(stand_in, ["abc-defg-000", "abc-defg-001"])
+    story.expect_stack(story.agents.subject, Ready)

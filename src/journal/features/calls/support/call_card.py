@@ -46,5 +46,9 @@ class CallCard:
         return card.data.get("kind") == KIND
 
     @staticmethod
+    def awaits_bot(card: Message) -> bool:
+        return card.data.get("state") == CallState.READY
+
+    @staticmethod
     def awaits_creation(card: Message) -> bool:
         return card.data.get("state") == CallState.CREATING
