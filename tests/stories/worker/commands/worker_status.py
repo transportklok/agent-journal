@@ -23,3 +23,13 @@ def test_a_worker_sends_its_dispatcher_a_status_and_goes_on_working(story):
     story.expect_stack(story.agents.main, Ready, ExternalWait)
     story.expect_stack(story.agents.subject, Void, WorkingTask)
 
+
+
+@story(WorkingWorker, mode=BUILDER_MODE, subject=AgentRole.WORKER)
+def test_a_worker_that_reports_by_clocking_out_is_refused_a_report_and_shown_the_status_verb(story):
+    story.worker_holds_its_clock_out_token(story.agents.subject)
+    result = story.agent_runs(story.agents.subject, f"worker report {story.agents.workers.first()} '{STATUS}'")
+    result.expect_command_refused()
+    result.expect_command_text("journal worker status")
+    story.expect_worker(story.agents.workers.first(), state=WorkerState.READY)
+    story.expect_stack(story.agents.subject, Void, WorkingTask)
