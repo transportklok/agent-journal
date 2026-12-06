@@ -38,6 +38,7 @@ TESTING_REFUSAL = "your clock-out was held by a plugin before the journal rebase
 DELIVERY_REFUSAL = "your tests passed, but a plugin held your work before it reaches the agent that sent you; fix what it found, then clock out again, and the journal runs your tests again"
 CONTINUES = "your clock-out continues on the journal{turn}: the journal hands your work in when the tests pass and tells you if they fail, so end your turn now; if the journal restarts first, the turn is lost and the journal starts you again to clock out once more, and then you clock out again"
 SENT_BACK = "Your clock-out, which went on in the journal after it answered you, did not stand. Fix what it found, then clock out again:"
+UNTRACKED_REFUSAL = "your branch adds {files}, which lie untracked in the checkout and differ from your copies, so git cannot take your work in; the route is yours: copy the checkout's copy over yours unchanged (cp {checkout}/<file> <file> in your worktree), and clock out: a checkout copy your branch holds byte for byte blocks nothing, and the merge sets it aside; a change of your own to them comes after, in a job sent to you"
 UNSENT = "its clock-out did not stand and it could not be sent back ({reason}): {refusal}"
 
 class DepartureCommand(Command):
@@ -105,7 +106,7 @@ class DepartureCommand(Command):
             raise Rejection(f"your worktree folders outside your task's repositories hold work to lose: {', '.join(strays)}; move or remove them")
         lying = self.branch.branch_untracked_files(worker) if worker.worktree else []
         if lying:
-            raise Rejection(f"{', '.join(lying)} lie untracked in the checkout; only the agent clears that: journal stuck \"untracked in checkout\"")
+            raise Rejection(UNTRACKED_REFUSAL.format(files=", ".join(lying), checkout=self.branch.config.root))
         if self.branch.worktree_heads(worker) != start_heads:
             print(f"the journal committed your work and rebased it onto the project's branch, at {self.branch.project_heads(worker)}")
         if worker.rebase_due:

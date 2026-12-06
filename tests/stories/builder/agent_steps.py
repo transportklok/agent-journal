@@ -595,6 +595,15 @@ class AgentSteps:
         path.write_text(text)
         return self.observed(f"the project holds {name}", None, None)
 
+    def project_has_a_git_identity(self) -> StepResult:
+        for key, value in (("user.email", "story@example.com"), ("user.name", "Story")):
+            self.git_in(self.app.config.root, "config", key, value)
+        return self.observed("the project has a git identity", None, None)
+
+    def project_index_is_locked(self) -> StepResult:
+        (self.app.config.root / ".git" / "index.lock").write_text("")
+        return self.observed("another git command holds the project's index", None, None)
+
     def project_path(self, name: str) -> str:
         return str(self.app.config.root / name)
 
