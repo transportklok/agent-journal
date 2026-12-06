@@ -76,6 +76,11 @@ $ agent: journal task block 2 'waits on the tax rates'
 exit 0
 task 2 blocked, waiting on: waits on the tax rates
 
+$ agent: journal task list --state blocked --oldest --limit 5 --offset 0
+exit 0
+   2  blocked  Fix the cart total  [waiting on: waits on the tax rates]
+blocked tasks 1-1 of 1
+
 $ agent: journal task unblock 2
 exit 0
 task 2 open again

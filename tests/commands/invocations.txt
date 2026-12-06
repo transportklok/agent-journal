@@ -14,6 +14,7 @@ agent task pause 1 "the cart comes first"
 agent task test --help
 agent task transfer --help
 agent task block 2 "waits on the tax rates"
+agent task list --state blocked --oldest --limit 5 --offset 0
 agent task unblock 2
 agent task manual 2
 agent task manual 2 --off

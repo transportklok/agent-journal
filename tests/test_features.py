@@ -8175,3 +8175,21 @@ def test_the_hourly_cleanup_deletes_worktrees_moved_aside_and_left_by_an_earlier
     closed.chmod(0)
     app.container.get(WorktreeCleanup).tick(timing.time())
     assert not any(app.container.get(WorkerBranch).removed_root.iterdir()), "what was moved aside is gone, a Docker work folder closed to its owner too"
+
+
+def test_task_list_pages_through_the_tasks_of_one_state(tmp_path, monkeypatch):
+    """task list --state blocked --oldest --limit --offset walks every blocked task with its wait on one line."""
+    app = booted(tmp_path, monkeypatch)
+    console = app.console()
+    for number in (1, 2, 3):
+        console.run(["task", "create", f"Task {number}", "--brief", "b"], AGENT)
+        console.run(["task", "block", str(number), f"wait {number}"], AGENT)
+    first = console.run(["task", "list", "--state", "blocked", "--oldest", "--limit", "2"], AGENT)
+    assert first.code == 0
+    assert "Task 1" in first.text and "[waiting on: wait 2]" in first.text and "Task 3" not in first.text
+    assert "blocked tasks 1-2 of 3: next page --offset 2" in first.text
+    last = console.run(["task", "list", "--state", "blocked", "--oldest", "--limit", "2", "--offset", "2"], AGENT)
+    assert "[waiting on: wait 3]" in last.text and "blocked tasks 3-3 of 3" in last.text
+    newest = console.run(["task", "list", "--state", "blocked", "--limit", "1"], AGENT)
+    assert "Task 3" in newest.text
+    assert console.run(["task", "list", "--state", "blocked", "--limit", "0"], AGENT).code != 0
