@@ -4,6 +4,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from journal.support.timed_git import TimedGit
 from journal.support.worktree_refs import TIPS_REF
 from journal.support.rejection import Rejection
 from journal.support.worktree_failure import WorktreeFailure
@@ -188,6 +189,6 @@ class Worktree:
 
     def answered(self, argv: list[str]) -> subprocess.CompletedProcess:
         try:
-            return subprocess.run(argv, capture_output=True, text=True, timeout=self.git_seconds)
+            return TimedGit().run(argv, self.root, self.git_seconds)
         except subprocess.TimeoutExpired:
             raise WorktreeFailure(self.name, f"git gave no answer within {self.git_seconds:g} seconds: check that git works in {self.root} (a lock left in .git, a slow disk), then launch again") from None
