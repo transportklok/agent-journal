@@ -1,5 +1,6 @@
 import re
 import os
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -36,6 +37,8 @@ REBUILD_SUBJECT = "Build the built files again on the project's branch"
 # is cut from and its commits are merged into; a branch a brief only tells about ("merged on release/0.5") is none
 BRIEF_BRANCH = re.compile(r"(?:\brepositories:[^.\n]*?\bon|\bbase(?:\s+branch)?:)\s+`?((?:feature|fix|hotfix|bugfix|release|stage|chore)/[\w.\-/]*[\w-])`?", re.IGNORECASE)
 BASES = "bases"
+# where Make Env keeps the feature contexts of a checkout, each recording the branch every repository was cut from
+FEATURE_CONTEXTS = Path(".environments") / "activations"
 CLASHES_BEFORE_GIVING_UP = 5
 
 
@@ -84,8 +87,12 @@ class WorkerBranch:
         return InnerRepositories(self.config.root).names()
 
     def inner_checkout(self, worker: Worker, name: str) -> Path:
-        """The checkout of the inner repository name that the worker's branch is cut from and merged into: the project's own, or a checkout of another branch the journal keeps under its home (bases/<name>/<branch>). A worker whose branch is there already keeps the base it was cut from, whatever its brief says now: a brief is replaced by every later instruction ("The journal restarted while you were at work"), and on 19 Nov such a worker was rebased onto main. A worker not started yet takes the branch its brief names, when this repository holds it and the project's checkout is not on it, made once from the local branch or from origin's; a branch git has out elsewhere already is used where it is."""
+        """The checkout of the inner repository name that the worker's branch is cut from and merged into: the project's own, or a checkout of another branch the journal keeps under its home (bases/<name>/<branch>). A repository the Make Env feature context in the worker's worktree records as cut from another branch, such as a release line, takes that branch first, so a rebase never moves it onto main. A worker whose branch is there already keeps the base it was cut from, whatever its brief says now: a brief is replaced by every later instruction ("The journal restarted while you were at work"), and on 19 Nov such a worker was rebased onto main. A worker not started yet takes the branch its brief names, when this repository holds it and the project's checkout is not on it, made once from the local branch or from origin's; a branch git has out elsewhere already is used where it is."""
         checkout = self.config.root / name
+        for branch in self.recorded_bases(worker, name, checkout):
+            base = self.base_checkout(checkout, name, branch)
+            if base is not None:
+                return base
         own = f"refs/heads/{self.name(worker)}"
         if self.git("rev-parse", "--verify", "-q", own, cwd=checkout).returncode == 0:
             bases = self.config.home / BASES / name
@@ -97,6 +104,13 @@ class WorkerBranch:
             if base is not None:
                 return base
         return checkout
+
+    def recorded_bases(self, worker: Worker, name: str, checkout: Path) -> tuple[str, ...]:
+        """The branches the Make Env feature contexts in the worker's worktree record the repository name as cut from, other than the branch its checkout is on."""
+        current = self.git("symbolic-ref", "-q", "--short", "HEAD", cwd=checkout).stdout.strip()
+        contexts = sorted((self.folder(worker) / FEATURE_CONTEXTS).glob("*.feature.json"))
+        recorded = (entry.get("base_branch", "") for context in contexts for entry in json.loads(context.read_text()).get("repositories", []) if entry.get("path") == name)
+        return tuple(dict.fromkeys(branch for branch in recorded if branch and branch != current))
 
     def worktree_tips(self, worktree: Path) -> tuple[str, ...]:
         """What the worker's worktree holds, which the worker may have moved off the journal's branch: on 19 Nov workers cut
