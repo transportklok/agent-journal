@@ -58,8 +58,8 @@ it says it is checking at once. The report is written also when the run ends ear
 ## A call from the journal
 
 `host/call.sh <request> [image]` asks the journal for the request's Meet (`journal call start --request <key>`): the first
-time the journal creates it as admin@ through the Meet REST API (`spaces.create`, OAuth refresh token in the secrets
-`MEET_OAUTH_CLIENT_ID`, `MEET_OAUTH_CLIENT_SECRET`, `MEET_OAUTH_REFRESH_TOKEN`), and every repeat of the same request gets
+time the journal creates it as admin@ through the Meet REST API (`spaces.create`, OAuth client in the secrets
+`MEET_OAUTH_CLIENT_ID`, `MEET_OAUTH_CLIENT_SECRET` and the token response `MEET_OAUTH_TOKEN_RESPONSE`, whose `refresh_token` is used), and every repeat of the same request gets
 the same Meet. It then starts the bot in it with `host/bot.sh <call> <meet>` (also what the journal runs itself when the setting
 `calls.bot_command` is `sh voice/meet-bot/host/bot.sh {call} {meet}`, as the call button does) beside `exchange.sh`, `questions.sh` and `host/states.sh`, which records each
 state the bot prints on the journal's call (`journal call state <call> <state>`). `lobby` means the bot is waiting to be
