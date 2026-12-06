@@ -4,13 +4,11 @@
 import fs from 'node:fs';
 import { ToolBudget } from './live-session.mjs';
 import { chromium } from 'playwright';
-import { askJournal } from './journal-ask.mjs';
-import { PAGES, requestPresenting } from './presenting.mjs';
+import { answerToolCall, sessionBody } from './delegation.mjs';
 
 const MODEL = process.env.GPT_LIVE_MODEL ?? 'gpt-live-1.1';
 const briefing = fs.readFileSync(new URL('./briefing.md', import.meta.url), 'utf8');
 const MAX_TOOL_CALLS = Number(process.env.GPT_LIVE_MAX_TOOL_CALLS ?? '8');
-const TOOL_BUDGET_SPENT = 'No more lookups in this call. Answer from your briefing.';
 
 /** Starts the session; resolves to { send, stop } once the answer is applied. `log` receives every event. */
 export async function startGptLive(ioDir, log) {
@@ -40,20 +38,7 @@ async function connect(browser, ioDir, log) {
     log({ event: event.type, detail: event });
     const done = event.type === 'response.event' ? event.event : undefined;
     if (done?.type === 'response.output_item.done' && done.item?.type === 'function_call') {
-      log({ event: 'tool_call', name: done.item.name, arguments: done.item.arguments });
-      // Each answered call starts another delegated response; past the budget the call is answered without starting one.
-      if (!tools.take()) {
-        log({ event: 'tool_budget_spent', call_id: done.item.call_id });
-        send({ type: 'response.item.create', item: { type: 'function_call_output', call_id: done.item.call_id, output: TOOL_BUDGET_SPENT } });
-        return;
-      }
-      const args = JSON.parse(done.item.arguments || '{}');
-      const output = done.item.name === 'present_journal' ? requestPresenting(ioDir, { page: args.page })
-        : done.item.name === 'stop_presenting' ? requestPresenting(ioDir, {})
-        : await askJournal(ioDir, done.item.call_id, args.question, Number(process.env.ASK_JOURNAL_SECONDS ?? '120') * 1000);
-      log({ event: 'tool_answer', call_id: done.item.call_id, output });
-      send({ type: 'response.item.create', item: { type: 'function_call_output', call_id: done.item.call_id, output } });
-      send({ type: 'response.create' });
+      await answerToolCall(done.item, { ioDir, tools, send, log, waitMs: Number(process.env.ASK_JOURNAL_SECONDS ?? '120') * 1000 });
     }
   });
   await page.exposeFunction('glState', (state) => log({ event: `webrtc_${state}` }));
@@ -107,29 +92,13 @@ async function connect(browser, ioDir, log) {
     return pc.localDescription.sdp;
   }, process.env.GPT_LIVE_DUCK === '1');
 
-  const body = {
-    session: {
-      model: MODEL,
-      instructions: briefing,
-      delegation: {
-        type: 'responses',
-        responses: {
-          model: process.env.GPT_LIVE_DELEGATE_MODEL ?? 'gpt-5.6-terra',
-          tools: [
-            { type: 'function', name: 'ask_journal', description: 'Asks the journal a question the briefing does not answer.', parameters: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] } },
-            { type: 'function', name: 'present_journal', description: 'Presents a Journal page in the Meet when someone asks to see it.', parameters: { type: 'object', properties: { page: { type: 'string', enum: Object.keys(PAGES) } }, required: ['page'] } },
-            { type: 'function', name: 'stop_presenting', description: 'Stops presenting the Journal page when someone asks.', parameters: { type: 'object', properties: {} } },
-          ],
-          tool_choice: 'auto',
-        },
-      },
-    },
-    transport: { type: 'webrtc', sdp: offer },
-  };
+  const body = sessionBody(briefing, offer, MODEL, process.env.GPT_LIVE_DELEGATE_MODEL ?? 'gpt-5.6-terra');
   fs.rmSync(`${ioDir}/answer.sdp`, { force: true });
+  fs.rmSync(`${ioDir}/exchange.err`, { force: true });
   fs.writeFileSync(`${ioDir}/body.json`, JSON.stringify(body));
   log({ event: 'offer_written' });
   for (let waited = 0; !fs.existsSync(`${ioDir}/answer.sdp`); waited += 200) {
+    if (fs.existsSync(`${ioDir}/exchange.err`)) throw new Error(`the host exchange started no session: ${fs.readFileSync(`${ioDir}/exchange.err`, 'utf8').trim()}`);
     if (waited > 120000) throw new Error('no answer.sdp from the host exchange within 120 s');
     await new Promise((resolve) => setTimeout(resolve, 200));
   }

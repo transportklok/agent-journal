@@ -61,7 +61,7 @@ def test_the_exchange_starts_at_most_one_paid_session_per_container(tmp_path):
         'esac\n'
         'exit 0\n'
     )
-    (tmp_path / "journal").write_text(f'#!/bin/sh\n[ "$1" = secret ] && echo run >> "{calls}"\n[ "$1" = call ] && echo briefing\nexit 0\n')
+    (tmp_path / "journal").write_text(f'#!/bin/sh\n[ "$1" = secret ] && echo run >> "{calls}"\n[ "$1" = call ] && echo "# Journal briefing"\nexit 0\n')
     for stub in ("docker", "journal"):
         (tmp_path / stub).chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
@@ -82,4 +82,58 @@ def test_every_paid_session_is_gated_capped_and_hung_up():
     peer = (voice / "gpt-live-peer.mjs").read_text()
     stop = peer[peer.index("async function stop()"):]
     assert stop.index("window.pc.close()") < stop.index("browser.close()")
-    assert "if (!tools.take())" in peer
+    assert "await answerToolCall(done.item, { ioDir, tools," in peer
+    assert "if (!tools.take())" in (voice / "delegation.mjs").read_text()
+
+
+REFUSAL = "a worker may not run journal call {verb}: WorkerHelper names the verbs it runs"
+
+
+def host_stubs(tmp_path, docker: str, journal: str) -> dict:
+    for name, text in (("docker", docker), ("journal", journal)):
+        (tmp_path / name).write_text(text)
+        (tmp_path / name).chmod(0o755)
+    return {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+
+
+def test_the_exchange_starts_no_paid_session_and_tells_the_bot_when_the_journal_refuses_the_briefing(tmp_path):
+    calls, told = tmp_path / "secret-runs", tmp_path / "exchange.err"
+    env = host_stubs(tmp_path,
+                     '#!/bin/sh\n'
+                     'case "$1 $2 $3 $4" in\n'
+                     '  "inspect"*) echo true ;;\n'
+                     '  "exec "*" test -s") exit 0 ;;\n'
+                     '  "exec -i "*) cat > "' + str(told) + '" ;;\n'
+                     '  "exec "*) echo \'{"session":{"instructions":"x"}}\' ;;\n'
+                     'esac\nexit 0\n',
+                     f'#!/bin/sh\n[ "$1" = secret ] && echo run >> "{calls}"\n[ "$1" = call ] && echo "{REFUSAL.format(verb="briefing")}" && exit 1\nexit 0\n')
+    result = subprocess.run(["sh", str(BOT / "host" / "exchange.sh"), "journal-voice-refused"], env=env, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 1
+    assert not calls.exists()
+    assert "no journal briefing: a worker may not run journal call briefing" in told.read_text()
+    assert "briefing failed" in result.stderr
+
+
+def test_a_question_the_journal_refuses_is_answered_at_once_so_the_bot_is_never_silent(tmp_path):
+    answer, runs = tmp_path / "answer.txt", tmp_path / "runs"
+    env = host_stubs(tmp_path,
+                     '#!/bin/sh\n'
+                     'case "$1 $2" in\n'
+                     '  "inspect"*) echo x >> "' + str(runs) + '"; [ "$(wc -l < "' + str(runs) + '")" -le 1 ] && echo true || echo false ;;\n'
+                     '  "exec -i") cat > "' + str(answer) + '" ;;\n'
+                     '  "exec "*) case "$5" in ls*) echo call_1 ;; *) echo \'{"id":"call_1","question":"What is in hand?"}\' ;; esac ;;\n'
+                     'esac\nexit 0\n',
+                     f'#!/bin/sh\n[ "$1 $2" = "call ask" ] && echo "{REFUSAL.format(verb="ask")}" && exit 1\nexit 0\n')
+    result = subprocess.run(["sh", str(BOT / "host" / "questions.sh"), "journal-voice-asking", "30"], env=env, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert answer.read_text().startswith("The journal could not take the question right now.")
+    assert "the journal took no message for call_1" in result.stderr
+
+
+def test_a_proof_run_keeps_its_container_and_logs():
+    roundtrip = (BOT / "host" / "roundtrip.sh").read_text()
+    assert "docker run -d --name" in roundtrip and "--rm" not in roundtrip.split("docker run", 1)[1].split("\n", 2)[0]
+    assert 'docker logs "$c" > "$out/container.log"' in roundtrip
+    text = (BOT / "journal-voice" / "gpt-live-roundtrip.mjs").read_text()
+    stop = text[text.index("stopOnEveryExit(async"):text.index("startGptLive(")]
+    assert "await writeReport(reason);" in stop
