@@ -14,6 +14,10 @@ from sync_server.team_server import TeamServer
 from journal.http.controllers.settings import FEATURES
 from tests.full_project import MAIN
 from tests.in_process import answered, get_answer, posted
+from journal.features.calls.calls_options import CallsOptions
+from journal.features.calls.support.meet_login import MeetLogin
+from journal.support.secret_values import SecretValues
+from tests.stories.builder.meet_stand_in import MeetStandIn
 from tests.stories.builder.step_result import StepResult
 
 
@@ -92,6 +96,22 @@ class UserSteps:
         assert not refused, f"the library setup was refused: {refused}"
         self.observed("a library holds a sequence imported here", None, None)
         return sequence
+
+    def google_meet_answers(self, refresh: str) -> MeetStandIn:
+        stand_in = MeetStandIn()
+        self.closers.append(stand_in.close)
+        self.user_sets(CallsOptions.MEET_API, stand_in.address)
+        self.user_sets(CallsOptions.OAUTH_TOKEN_URL, f"{stand_in.address}/token")
+        values = self.app.container.get(SecretValues)
+        values.put(MeetLogin.CLIENT_ID, "client-id-0f9e8d7c6b5a")
+        values.put(MeetLogin.CLIENT_SECRET, "client-secret-4f3e2d1c0b9a")
+        values.put(MeetLogin.REFRESH_TOKEN, refresh)
+        self.observed("Google's OAuth and Meet API answer for admin@'s Meet login", None, None)
+        return stand_in
+
+    def user_clicks_the_call_button(self, request: str) -> StepResult:
+        self.viewer_status, self.viewer_answer = posted(self.app, "/journal/calls", {"request": request}, MAIN)
+        return self.observed("user clicks the call button", None, None)
 
     def library_server_stops(self) -> StepResult:
         self.closers.pop()()

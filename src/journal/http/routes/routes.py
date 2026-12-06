@@ -17,6 +17,7 @@ from journal.http.controllers.hooks import HookController
 from journal.http.controllers.journal import JournalController
 from journal.http.controllers.mcp import McpController
 from journal.http.controllers.messages import MessageController
+from journal.http.controllers.calls import CallController
 from journal.http.controllers.migration import MigrationController
 from journal.http.controllers.mode import ModeController
 from journal.http.controllers.people import PeopleController
@@ -198,6 +199,9 @@ class Routes:
         router.get(f"{API}/messages/sent/{{key}}", messages.sent)
         self.listed_cached(router, "messages", messages, (Message.table(), Link.table()))
         router.post(f"{API}/messages", messages.store)
+        calls = get(CallController)
+        router.post(f"{API}/calls", calls.store)
+        router.get(f"{API}/calls/{{id}}", calls.show)
         router.post(f"{API}/messages/{{id}}", messages.update)
         self.acts(router, "messages", messages, "read", "reply", "delete", "react", "press", "dock", "unpin", "undock")
         router.post(f"{API}/messages/{{id}}/files", messages.attach)
