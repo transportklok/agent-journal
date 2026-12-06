@@ -158,6 +158,7 @@ One row per line the journal may say: the feature, the nudge key, its words with
 | workers | workers.release_waits_for_the_user | {{line}} waits for the user: Orchestrator may release is off | WorkersConduct.on_tool_starting_workers |
 | workers | workers.worker_has_no_work_left | worker {{n}} has no work left | WorkersConduct.on_worker_queue_empty_workers |
 | workers | workers.worker_reported | worker {{n}}, {{name}}, reported in the chat | WorkersConduct.on_worker_reported_workers, ExternalWait.on_worker_reported_workers |
+| workers | workers.worker_status | worker {{n}} sent a status in message {{message}} | WorkersConduct.on_worker_status_sent_workers |
 | workers | workers.worker_stopped_unreported | worker {{n}}, {{name}}, stopped before it reported | ExternalWait.on_worker_stopped_workers |
 | workers | workers.too_many_subagents | {{running}} subagents are running, the most at once | WorkersConduct.on_tool_starting_workers_limit |
 | workers | workers.too_many_workers | {{out}} workers are out, the most at once | WorkerCommand.dispatch |
