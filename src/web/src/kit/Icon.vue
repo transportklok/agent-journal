@@ -34,6 +34,7 @@ const alias = {
 };
 const shapes = {
     phone: '<rect x="4.5" y="1.5" width="7" height="13" rx="1.6"/><path d="M7 12.2h2"/>',
+    call: '<path d="M3.4 2h2l1 2.6-1.3 1a7.2 7.2 0 0 0 4.5 4.5l1-1.3 2.6 1v2a1.5 1.5 0 0 1-1.6 1.5A9.8 9.8 0 0 1 1.9 3.6 1.5 1.5 0 0 1 3.4 2z"/>',
     key: '<circle cx="5.5" cy="10.5" r="2.8"/><path d="M7.5 8.5 13 3M10.8 5.2l1.7 1.7M9.2 6.8l1.2 1.2"/>',
     terminal: '<path d="M2 3.5h12v9H2zM4.8 6.4 6.9 8l-2.1 1.6M8.4 10h3"/>',
     trash: '<path d="M3 4.5h10M6.4 4.5V3h3.2v1.5M4.4 4.5l.7 8.5h5.8l.7-8.5"/>',

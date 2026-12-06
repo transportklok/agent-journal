@@ -29,7 +29,7 @@ async function call() {
 <template>
     <span class="call">
         <Btn kind="icon" :busy="starting" :disabled="starting" v-tip:call="{title: 'Call the journal', line: 'Opens a Google Meet where Journal Voice answers from the journal and asks the main agent what it does not know.'}" @click="call">
-            <Icon name="phone" />
+            <Icon name="call" />
         </Btn>
         <template v-if="link">
             <a class="call-link" :href="link" target="_blank" rel="noopener" @click="link = ''">Your browser blocked the call tab: open the call</a>
