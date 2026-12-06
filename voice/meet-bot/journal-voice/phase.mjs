@@ -93,9 +93,10 @@ export class Attendance {
     this.waitMs = waitMs;
   }
 
-  /** Records one look at the call: the number of others in it, or null when the page did not show it. */
+  /** Records one look at the call: the number of others in it, or null when the page did not show it, which counts as nobody once others have been there. */
   see(others, at = Date.now()) {
     this.joinedAt ??= at;
+    if (others === null && this.hadOthers) others = 0;
     this.others = others;
     if (others > 0) {
       this.hadOthers = true;

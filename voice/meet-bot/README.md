@@ -13,7 +13,7 @@ so the bot never hears itself. `selftest` proves the graph without a meeting.
 ## Modes
 
 ```sh
-docker build -t journal-voice voice/meet-bot
+sh voice/meet-bot/host/bot.sh build   # docker build, tagged journal-voice:latest
 docker run --rm -v "$PWD/out:/out" journal-voice selftest
 docker run --rm -v "$PWD/out:/out" -v voice-profile:/app/tmp/profiles -e MEET_URL=https://meet.google.com/abc-defg-hij journal-voice join
 docker run --rm -p 6080:6080 -v voice-profile:/app/tmp/profiles -e VNC_PASSWORD=... journal-voice signin
@@ -61,7 +61,7 @@ it says it is checking at once. The report is written also when the run ends ear
 time the journal creates it as admin@ through the Meet REST API (`spaces.create`, OAuth client in the secrets
 `MEET_OAUTH_CLIENT_ID`, `MEET_OAUTH_CLIENT_SECRET` and the token response `MEET_OAUTH_TOKEN_RESPONSE`, whose `refresh_token` is used), and every repeat of the same request gets
 the same Meet. It then starts the bot in it with `host/bot.sh <call> <meet>` (also what the journal runs itself when the setting
-`calls.bot_command` is `sh voice/meet-bot/host/bot.sh {call} {meet}`, as the call button does) beside `exchange.sh`, `questions.sh` and `host/states.sh`, which records each
+`calls.bot_command` is `sh agent-journal/voice/meet-bot/host/bot.sh {call} {meet}`, as the call button does) beside `exchange.sh`, `questions.sh` and `host/states.sh`, which records each
 state the bot prints on the journal's call (`journal call state <call> <state>`). `lobby` means the bot is waiting to be
 let in; `login_expired` means the signed-in profile reached Meet as a guest, so the bot leaves instead of knocking and
 admin@ must sign it in again (`signin`); `denied` means Meet refused it. `EXPECT_SIGNED_IN=0` lets a guest knock.

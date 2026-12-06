@@ -34,6 +34,6 @@ class CallStarter:
             return self.messages.save(CallCard.login_expired(card, str(expired)), actor)
         except Rejection as refusal:
             return self.messages.save(CallCard.failed(card, str(refusal)), actor)
-        ready = self.messages.save(CallCard.created(card, space), actor)
+        ready = self.messages.save(CallCard.created(card, space, self.bot.configured()), actor)
         self.bot.launched(ready)
         return ready
