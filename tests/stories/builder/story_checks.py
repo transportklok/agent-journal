@@ -149,6 +149,14 @@ class StoryChecks:
     def expect_project_file_holds(self, path: str, data: bytes) -> None:
         assert (self.app.config.root / path).read_bytes() == data, f"{path} does not hold the bytes it was published with"
 
+    def expect_project_file_tracked(self, path: str) -> None:
+        listed = subprocess.run(["git", "ls-files", "--error-unmatch", "--", path], cwd=self.app.config.root, capture_output=True, text=True, timeout=30)
+        assert listed.returncode == 0, f"{path} is not tracked in the project"
+
+    def expect_project_file_untracked(self, path: str) -> None:
+        listed = subprocess.run(["git", "ls-files", "--others", "--", path], cwd=self.app.config.root, capture_output=True, text=True, timeout=30)
+        assert listed.stdout.strip() == path, f"{path} does not lie untracked in the project"
+
     def expect_project_file_is(self, path: str, text: str) -> None:
         assert (self.app.config.root / path).read_text() == text, f"{path} changed"
 
