@@ -105,7 +105,7 @@ class UserSteps:
         values = self.app.container.get(SecretValues)
         values.put(MeetLogin.CLIENT_ID, "client-id-0f9e8d7c6b5a")
         values.put(MeetLogin.CLIENT_SECRET, "client-secret-4f3e2d1c0b9a")
-        values.put(MeetLogin.REFRESH_TOKEN, refresh)
+        values.put(MeetLogin.TOKEN_RESPONSE, json.dumps({"refresh_token": refresh}))
         self.observed("Google's OAuth and Meet API answer for admin@'s Meet login", None, None)
         return stand_in
 
