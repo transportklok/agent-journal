@@ -7944,12 +7944,12 @@ def feature_cut(app: App, folder: Path, name: str, base: str) -> None:
     feature_context_written(app, folder, name, base)
 
 
-def feature_context_written(app: App, folder: Path, name: str, base: str) -> None:
-    """The Make Env feature context in the worker's worktree, recording the repository as cut from base."""
+def feature_context_written(app: App, folder: Path, name: str, base: str, commit: str = "") -> None:
+    """The Make Env feature context in the worker's worktree, recording the repository as cut from base, at the commit given."""
     (app.config.root / ".git" / "info" / "exclude").write_text(".environments/\n")
     contexts = folder / ".environments" / "activations"
     contexts.mkdir(parents=True, exist_ok=True)
-    entry = {"path": name, "repository_id": name, "base_branch": base, "base_kind": "main" if base == "main" else "release", "base_ref": "main"}
+    entry = {"path": name, "repository_id": name, "base_branch": base, "base_commit": commit, "base_kind": "main" if base == "main" else "release", "base_ref": "main"}
     (contexts / "main.feature.json").write_text(json.dumps({"schema": "make-env.feature.v1", "branch": "feature/review", "repositories": [entry]}))
 
 
@@ -8002,6 +8002,49 @@ def test_a_release_line_only_origin_holds_is_fetched_as_the_base_the_feature_con
     assert ordered.code == 0, ordered.error
     assert (folder / "mytimeflow" / "release.php").is_file() and not (folder / "mytimeflow" / "main-only.php").exists(), "rebased onto origin's release/1.6, never main"
     assert (app.config.home / "bases" / "mytimeflow" / "release--1.6" / "release.php").is_file(), "the journal checks the line out as the base"
+
+
+def test_a_worker_cut_from_origins_release_line_while_the_local_line_lags_counts_only_its_own_change(app: App, monkeypatch):
+    """Worker 6436 (task 7035, 4 Dec) cut platform from origin's release/0.7 with make env feature while the local release/0.7
+    lagged behind it: its clock-out compared against the local line and counted ~250 files of the line's own progress as its change."""
+    from journal.features.workers.support.worker_branch import WorkerBranch
+    root = workspace_made(app, ("mytimeflow",))
+    origin = app.config.root.parent / "mytimeflow-origin.git"
+    release_line_made(root / "mytimeflow")
+    git_run(app.config.root.parent, "clone", "-q", "--bare", str(root / "mytimeflow"), str(origin))
+    git_run(root / "mytimeflow", "remote", "add", "origin", str(origin))
+    git_run(root / "mytimeflow", "checkout", "-q", "release/1.6")
+    progressed = committed(root / "mytimeflow", "progress.php", "<?php\n// the line moved on\n")
+    git_run(root / "mytimeflow", "push", "-q", "origin", "release/1.6")
+    git_run(root / "mytimeflow", "reset", "-q", "--hard", "HEAD~1")
+    git_run(root / "mytimeflow", "checkout", "-q", "main")
+    git_run(root / "mytimeflow", "fetch", "-q", "origin")
+    _, folder, caller = worktree_worker(app, monkeypatch, "mytimeflow: port the Samsara retry")
+    git_run(folder / "mytimeflow", "checkout", "-qb", "feature/review", "origin/release/1.6")
+    feature_context_written(app, folder, "mytimeflow", "release/1.6", progressed)
+    committed(folder / "mytimeflow", "review.php", "<?php\n")
+    assert proved_and_out(app, caller, "mytimeflow/review.php:1").code == 0
+    with app.container.get(Scope).environment(MAIN):
+        touched = app.container.get(WorkerBranch).touched(worker_row(app))
+    assert touched == ("mytimeflow/review.php",), f"only the worker's own commit counts, not the line's progress: {touched}"
+    merged = checked_and_merged(app)
+    assert merged.code == 0, merged.error
+    tree = git_run(root / "mytimeflow", "ls-tree", "--name-only", "release/1.6").stdout.split()
+    assert "review.php" in tree and "progress.php" in tree, "the work lands on the line as origin has it"
+
+
+def test_a_brief_sending_its_prs_into_a_release_line_cuts_the_worktree_from_it_with_the_paired_library_line(app: App, monkeypatch):
+    """Worker 6436's brief said "PRs into release/0.7": its worktree was cut from main, and its test stack ran platform 0.7 against
+    mytimeflow main ('Class MyTimeFlow\\App\\Config\\FrameworkConfig not found', 4 Dec)."""
+    root = workspace_made(app, ("platform", "mytimeflow"))
+    for name, line, file in (("platform", "release/0.7", "line.php"), ("mytimeflow", "release/1.7", "framework.php")):
+        git_run(root / name, "checkout", "-qb", line)
+        committed(root / name, file, "<?php\n")
+        git_run(root / name, "checkout", "-q", "main")
+    app.container.get(SettingRows).save(Setting(environment_id=0, key="workers.line_pairs", value=["platform release/0. = mytimeflow release/1."]), Actor.system())
+    _, folder, _ = worktree_worker(app, monkeypatch, "Port the Samsara fix in platform; PRs into release/0.7 through make env.")
+    assert (folder / "platform" / "line.php").is_file(), "platform is cut from the line its PRs go into"
+    assert (folder / "mytimeflow" / "framework.php").is_file(), "mytimeflow comes along on the paired release/1.7"
 
 
 def test_a_feature_context_that_records_main_keeps_the_worker_rebasing_onto_main(app: App, monkeypatch):

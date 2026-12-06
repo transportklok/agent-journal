@@ -8,6 +8,7 @@ from pathlib import Path
 from journal.config import Config
 from journal.events.worker_merging import WorkerMerging
 from journal.features.workers.support.carry_branch import CarryBranch
+from journal.features.workers.support.line_pair import LinePair
 from journal.features.workers.support.merge_clash import MergeClash
 from journal.features.workers.support.worker_repository import PROJECT_FOLDER, WorkerRepository
 from journal.models.worker import Worker
@@ -33,9 +34,10 @@ REBASE_STEPS = "fix only the files that clash, keeping both sides' changes and r
 CONFLICT_MARKER = re.compile(r"^(<{7}|>{7}) ", re.MULTILINE)
 REBUILD_SUBJECT = "Build the built files again on the project's branch"
 # a brief that names the branch its work is on, in its repositories sentence ("Repositories: platform, on feature/payroll-v2")
-# or after "base:" / "base branch:", gives each inner repository holding that branch a checkout of it, which the worker's branch
-# is cut from and its commits are merged into; a branch a brief only tells about ("merged on release/0.5") is none
-BRIEF_BRANCH = re.compile(r"(?:\brepositories:[^.\n]*?\bon|\bbase(?:\s+branch)?:)\s+`?((?:feature|fix|hotfix|bugfix|release|stage|chore)/[\w.\-/]*[\w-])`?", re.IGNORECASE)
+# after "base:" / "base branch:", or as the branch its PRs go into ("PRs into release/0.7"), gives each inner repository holding
+# that branch a checkout of it, which the worker's branch is cut from and its commits are merged into; a branch a brief only
+# tells about ("merged on release/0.5") is none
+BRIEF_BRANCH = re.compile(r"(?:\brepositories:[^.\n]*?\bon|\bbase(?:\s+branch)?:|\b(?:PRs?|pull\s+requests?)\s+into)\s+`?((?:feature|fix|hotfix|bugfix|release|stage|chore)/[\w.\-/]*[\w-])`?", re.IGNORECASE)
 BASES = "bases"
 # where Make Env keeps the feature contexts of a checkout, each recording the branch every repository was cut from
 FEATURE_CONTEXTS = Path(".environments") / "activations"
@@ -89,9 +91,10 @@ class WorkerBranch:
     def inner_checkout(self, worker: Worker, name: str) -> Path:
         """The checkout of the inner repository name that the worker's branch is cut from and merged into: the project's own, or a checkout of another branch the journal keeps under its home (bases/<name>/<branch>). A repository the Make Env feature context in the worker's worktree records as cut from another branch, such as a release line, takes that branch first, so a rebase never moves it onto main. A worker whose branch is there already keeps the base it was cut from, whatever its brief says now: a brief is replaced by every later instruction ("The journal restarted while you were at work"), and on 19 Nov such a worker was rebased onto main. A worker not started yet takes the branch its brief names, when this repository holds it and the project's checkout is not on it, made once from the local branch or from origin's; a branch git has out elsewhere already is used where it is."""
         checkout = self.config.root / name
-        for branch in self.recorded_bases(worker, name, checkout):
+        for branch, commit in self.recorded_bases(worker, name, checkout):
             base = self.base_checkout(checkout, name, branch)
             if base is not None:
+                self.line_brought_up(base, commit)
                 return base
         own = f"refs/heads/{self.name(worker)}"
         if self.git("rev-parse", "--verify", "-q", own, cwd=checkout).returncode == 0:
@@ -99,18 +102,48 @@ class WorkerBranch:
             held = sorted(path for path in bases.iterdir() if (path / ".git").exists()) if bases.is_dir() else []
             tips = (own, *self.worktree_tips(self.folder(worker) / name))
             return next((base for base in held if any(self.is_cut_from(tip, base, checkout) for tip in tips)), checkout)
-        for branch in dict.fromkeys(BRIEF_BRANCH.findall(worker.brief or "")):
+        for branch in self.brief_branches(worker.brief or "", name):
             base = self.base_checkout(checkout, name, branch)
             if base is not None:
                 return base
         return checkout
 
-    def recorded_bases(self, worker: Worker, name: str, checkout: Path) -> tuple[str, ...]:
-        """The branches the Make Env feature contexts in the worker's worktree record the repository name as cut from, other than the branch its checkout is on."""
+    def recorded_bases(self, worker: Worker, name: str, checkout: Path) -> tuple[tuple[str, str], ...]:
+        """The branches, each with the commit it was cut at, that the Make Env feature contexts in the worker's worktree record the repository name as cut from, other than the branch its checkout is on; a repository they do not record takes the line paired with one they do."""
         current = self.git("symbolic-ref", "-q", "--short", "HEAD", cwd=checkout).stdout.strip()
         contexts = sorted((self.folder(worker) / FEATURE_CONTEXTS).glob("*.feature.json"))
-        recorded = (entry.get("base_branch", "") for context in contexts for entry in json.loads(context.read_text()).get("repositories", []) if entry.get("path") == name)
-        return tuple(dict.fromkeys(branch for branch in recorded if branch and branch != current))
+        entries = [entry for context in contexts for entry in json.loads(context.read_text()).get("repositories", [])]
+        own = [(entry.get("base_branch", ""), entry.get("base_commit", "")) for entry in entries if entry.get("path") == name]
+        recorded = own or [(paired, "") for entry in entries for paired in self.paired_lines(entry.get("base_branch", ""), name)]
+        return tuple(dict.fromkeys((branch, commit) for branch, commit in recorded if branch and branch != current))
+
+    def brief_branches(self, brief: str, name: str) -> tuple[str, ...]:
+        """The branches the brief names as its work's base, and the lines of the repository name paired with them."""
+        named = BRIEF_BRANCH.findall(brief)
+        return tuple(dict.fromkeys((*named, *(paired for branch in named for paired in self.paired_lines(branch, name)))))
+
+    def paired_lines(self, branch: str, name: str) -> tuple[str, ...]:
+        """The lines of the repository name that go with branch, a line of another repository, as the settings pair them."""
+        return tuple(line for pair in self.line_pairs() if (line := pair.translated(branch, name)))
+
+    def line_pairs(self) -> tuple[LinePair, ...]:
+        return LinePair.parsed(self.settings.texts(WorkersOptions.LINE_PAIRS))
+
+    def line_fetched(self, base: Path) -> None:
+        """Fast-forward a base checkout the journal keeps to origin's copy of its branch, fetched now, before a worker is cut from it."""
+        if not base.is_relative_to(self.config.home / BASES):
+            return
+        try:
+            self.line_brought_up(base, self.carry.remote(base))
+        except subprocess.TimeoutExpired:
+            pass
+
+    def line_brought_up(self, base: Path, commit: str) -> None:
+        """Fast-forward a base checkout the journal keeps to the commit a worker's branch was cut at, when its branch lies behind it and holds no edits: a local release line left behind origin's counted the whole line's progress as the worker's change (task 7035, 4 Dec)."""
+        if not commit or not base.is_relative_to(self.config.home / BASES) or self.status_files(base):
+            return
+        if self.git("merge-base", "--is-ancestor", "HEAD", commit, cwd=base).returncode == 0:
+            self.git("merge", "--ff-only", "-q", commit, cwd=base)
 
     def worktree_tips(self, worktree: Path) -> tuple[str, ...]:
         """What the worker's worktree holds, which the worker may have moved off the journal's branch: on 19 Nov workers cut
@@ -161,7 +194,11 @@ class WorkerBranch:
         return path
 
     def brief_folders(self, brief: str) -> tuple[str, ...]:
-        return tuple(name for name in self.inner_folders() if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", brief, re.IGNORECASE))
+        """The inner repositories the brief names, and those whose line is paired with a base it names, so a worker on a line tests against the line that goes with it."""
+        folders = self.inner_folders()
+        named = tuple(name for name in folders if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", brief, re.IGNORECASE))
+        paired = tuple(name for name in folders if name not in named and any(self.paired_lines(branch, name) for branch in BRIEF_BRANCH.findall(brief))) if named else ()
+        return (*named, *paired)
 
     def repositories(self, worker: Worker) -> list[WorkerRepository]:
         folder = self.folder(worker)
