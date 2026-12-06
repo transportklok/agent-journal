@@ -18,6 +18,7 @@ from journal.events.rows.worker_limited import WorkerLimited
 from journal.events.rows.worker_silent import WorkerSilent
 from journal.events.rows.worker_unfinished import WorkerUnfinished
 from journal.events.rows.worker_reported import WorkerReported
+from journal.events.rows.worker_status_sent import WorkerStatusSent
 from journal.events.rows.places_scaled import PlacesScaled
 from journal.events.rows.waits_missing import WaitsMissing
 from journal.events.rows.worker_stopped import WorkerStopped
@@ -109,6 +110,11 @@ class WorkersConduct(Conduct):
         if event.worker.is_other_dispatcher(event.session) or WorkerNews.is_gathered(settings):
             return self.none()
         return self.none(WorkersNudges.WORKER_REPORTED.create(n=event.worker.id, name=event.worker.name))
+
+    def on_worker_status_sent(self, event: WorkerStatusSent, settings: Settings) -> Transition:
+        if event.worker.is_other_dispatcher(event.session):
+            return self.none()
+        return self.none(WorkersNudges.WORKER_STATUS.create(n=event.worker.id, message=event.message))
 
     def on_worker_test_failed(self, event: WorkerTestFailed, settings: Settings) -> Transition:
         if event.worker.is_other_dispatcher(event.session) or WorkerNews.is_gathered(settings):

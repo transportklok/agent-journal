@@ -1,0 +1,33 @@
+from journal.engine.states.void import Void
+from journal.features.tasks.states.external_wait import ExternalWait
+from journal.features.tasks.states.ready import Ready
+from journal.features.workers.states.working_task import WorkingTask
+from journal.features.workers.workers_nudges import WorkersNudges
+from journal.features.workers.workers_options import BUILDER_MODE
+from journal.models.worker_state import WorkerState
+from journal.support.agent_role import AgentRole
+from tests.stories.builder.story_marks import story
+from tests.stories.fixtures.worker.working_worker import WorkingWorker
+
+STATUS = "both trackers are online; the firmware waits on a power cycle"
+
+
+@story(WorkingWorker, mode=BUILDER_MODE, subject=AgentRole.WORKER)
+def test_a_worker_sends_its_dispatcher_a_status_and_goes_on_working(story):
+    result = story.agent_runs(story.agents.subject, f"worker status '{STATUS}'")
+    result.expect_command_passed()
+    result.expect_command_text("go on with your task")
+    status = story.created_number("message")
+    result.expect_agent_told(story.agents.main, WorkersNudges.WORKER_STATUS, n=story.agents.workers.first(), message=status)
+    story.expect_worker(story.agents.workers.first(), state=WorkerState.READY)
+    story.expect_stack(story.agents.main, Ready, ExternalWait)
+    story.expect_stack(story.agents.subject, Void, WorkingTask)
+
+
+@story(WorkingWorker, mode=BUILDER_MODE, subject=AgentRole.WORKER)
+def test_a_worker_reporting_before_its_clock_out_is_shown_the_status_verb(story):
+    result = story.agent_runs(story.agents.subject, f"worker report {story.agents.workers.first()} '{STATUS}'")
+    result.expect_command_refused()
+    result.expect_command_text("journal worker status")
+    story.expect_worker(story.agents.workers.first(), state=WorkerState.READY)
+    story.expect_stack(story.agents.subject, Void, WorkingTask)
