@@ -104,7 +104,7 @@ class Updater:
         return newer[-1].version if newer else VERSION
 
     def data(self) -> UpdateData:
-        blocked = self.card.running()
+        blocked = self.card.covering()
         record = self.paths.record() if self.paths.is_unfinished(VERSION, self.time_source.seconds()) else UpdatePathRecord.empty()
         return UpdateData(installed=self.label(), latest=self.latest(), newer=self.is_published(), branch=self.branch(), versions=[release.version for release in self.newer()],
                               updating=blocked.target if blocked else "", step=blocked.step if blocked else "", problem=self.shown_problem(), started_at=self.started_at,
