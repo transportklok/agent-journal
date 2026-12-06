@@ -8182,8 +8182,9 @@ def test_task_list_pages_through_the_tasks_of_one_state(tmp_path, monkeypatch):
     app = booted(tmp_path, monkeypatch)
     console = app.console()
     for number in (1, 2, 3):
-        console.run(["task", "create", f"Task {number}", "--brief", "b"], AGENT)
-        console.run(["task", "block", str(number), f"wait {number}"], AGENT)
+        made = console.run(["task", "create", f"Task {number}", "--brief", "b"], AGENT)
+        blocked = console.run(["task", "block", str(number), f"wait {number}"], AGENT)
+        assert made.code == 0 and blocked.code == 0, (made, blocked)
     first = console.run(["task", "list", "--state", "blocked", "--oldest", "--limit", "2"], AGENT)
     assert first.code == 0
     assert "Task 1" in first.text and "[waiting on: wait 2]" in first.text and "Task 3" not in first.text
