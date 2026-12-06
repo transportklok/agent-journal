@@ -12,7 +12,7 @@ from journal.support.rejection import Rejection
 
 
 class WorkerPeerCommand(Command):
-    """journal worker as a worker runs it: a report for itself, a job or a word to another worker of the agent that dispatched it, and the list of those workers."""
+    """journal worker as a worker runs it: a report for itself, a short status to its dispatcher while it works on, a job or a word to another worker of the agent that dispatched it, and the list of those workers."""
 
     noun = "worker"
 
@@ -23,6 +23,7 @@ class WorkerPeerCommand(Command):
         report = self.verb(verbs, "report", "the worker reports back")
         report.add_argument("n", type=int)
         report.add_argument("text")
+        self.verb(verbs, "status", "send the agent that dispatched you a short status while you go on working; your report is still your clock-out").add_argument("text")
         line = self.verb(verbs, "send", "give another worker of your dispatcher that reported or was stopped its next job")
         line.add_argument("n", type=int)
         line.add_argument("brief")
@@ -39,9 +40,14 @@ class WorkerPeerCommand(Command):
             raise Rejection(f"worker {args.n} is not you: a worker reports for itself, worker {caller.worker_number}")
         worker = self.workers.find(args.n)
         if worker.token_hash:
-            raise Rejection("a worker reports by clocking out: journal clock-out \"<report>\", once each point of its brief has a proof")
+            raise Rejection("a worker reports by clocking out: journal clock-out \"<report>\", once each point of its brief has a proof; a status while you work goes by journal worker status \"<text>\"")
         message = self.reports.file(worker.with_(session=worker.session if caller.session is None else caller.session, touched_paths=self.branch.touched(worker)), args.text, caller.actor)
         print(f"worker {worker.id} reported in message {message.id}")
+        return 0
+
+    def status(self, args: Namespace, caller: Caller) -> int:
+        message = self.reports.status(self.workers.find(caller.worker_number), args.text, caller.actor)
+        print(f"status sent to your dispatcher in message {message.id}; go on with your task")
         return 0
 
     def send(self, args: Namespace, caller: Caller) -> int:

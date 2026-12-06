@@ -29,6 +29,11 @@ class WorkerReports:
         self.workers.save(worker.reported(self.time_source.moment().timestamp(), message.row_id), actor)
         return message
 
+    def status(self, worker: Worker, text: str, actor: Actor) -> Message:
+        message = self.messages.save(Message(environment_id=worker.environment_id, author=Author.AGENT, text=f"{worker.name}, still on its task: {text}", data={"kind": Message.REPORT, "worker": worker.name, "worker_id": worker.id, "task": next(iter(self.tasks.holder_task_ids(Ref.build(worker))), 0)}), actor)
+        self.workers.save(worker.status_sent(self.time_source.moment().timestamp(), message.row_id), actor)
+        return message
+
     def delivered(self, worker: Worker, text: str, actor: Actor) -> None:
         self.posted(worker, text, actor)
         current, time = self.workers.find(worker.row_id), self.time_source.moment().timestamp()

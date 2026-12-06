@@ -90,6 +90,12 @@ class WorkerSteps:
             workers.save(workers.find(agent.number).dispatched_by("another-session"), Actor.system())
         return self.observed(f"the {agent.role} was sent out by another session", None, None)
 
+    def worker_holds_its_clock_out_token(self, agent: StoryAgent) -> StepResult:
+        with self.app.container.get(Scope).environment(1):
+            workers = self.app.container.get(Workers)
+            workers.save(workers.find(agent.number).with_(token_hash="clock-out"), Actor.system())
+        return self.observed(f"the {agent.role} reports only by clocking out", None, None)
+
     def worker_run_ends_mid_turn(self, agent: StoryAgent, report: str) -> StepResult:
         with self.app.container.get(Scope).environment(1):
             workers = self.app.container.get(Workers)

@@ -31,6 +31,7 @@ from journal.events.rows.worker_silent import WorkerSilent
 from journal.events.rows.worker_queue_turn_ended import WorkerQueueTurnEnded
 from journal.events.rows.worker_unfinished import WorkerUnfinished
 from journal.events.rows.worker_notified import WorkerNotified
+from journal.events.rows.worker_status_sent import WorkerStatusSent
 from journal.events.rows.worker_retired import WorkerRetired
 from journal.events.rows.worker_reused import WorkerReused
 from journal.events.rows.worker_revived import WorkerRevived
@@ -248,6 +249,9 @@ class Worker(Helper):
         split = self.silence.is_split_due(time)
         minutes = self.silence.dispatcher_minutes() if split else self.silence.minutes()
         return self.with_(silence=self.silence.named(time)).with_event(WorkerSilent(environment_id=self.environment_id, time=time, worker=self.mention(), minutes=minutes, is_split_due=split))
+
+    def status_sent(self, time: float, message: int) -> "Worker":
+        return self.contacted(time).with_event(WorkerStatusSent(environment_id=self.environment_id, time=time, worker=self.mention(), message=message))
 
     def notified(self, text: str, time: float, sender: str) -> "Worker":
         return self.contacted(time).with_event(WorkerNotified(environment_id=self.environment_id, time=time, worker=self.mention(), text=text, sender=sender))

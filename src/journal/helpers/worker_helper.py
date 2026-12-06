@@ -28,14 +28,14 @@ from journal.models.alias import Alias
 from journal.features.aliases.support.worker_alias_line import WorkerAliasLine
 
 class WorkerHelper(Helper):
-    """A worker: writes on one task in a worktree of its own, put to work in WorkingTask when it clocks in; the workers, tasks, edits and memory features are on for it whole, so it keeps memories of its own, and the plugins hear it; it may run Journal Voice's host side, the briefing and a question for the main agent."""
+    """A worker: writes on one task in a worktree of its own, put to work in WorkingTask when it clocks in; the workers, tasks, edits and memory features are on for it whole, so it keeps memories of its own, and the plugins hear it; it may read Journal Voice's briefing but never asks in a call, and sends its dispatcher a mid-task status by journal worker status."""
 
     role = AgentRole.WORKER
     features = (Workers, Tasks, EditsFeature, Memory, PluginsFeature)
     commands = (
         (WaitCommand, ("begin", "clear")),
         (ArrivalCommand, ("record",)),
-        (CallCommand, ("briefing", "ask", "answer")),
+        (CallCommand, ("briefing",)),
         (DepartureCommand, ("record",)),
         (DocCommand, ("create", "show", "update")),
         (MemoryCommand, ("add", "list", "remove", "skip", "weigh")),
@@ -51,7 +51,7 @@ class WorkerHelper(Helper):
         (WorkerTestsCommand, ("turn",)),
         (WorkerBuildCommand, ("queued",)),
         (TodoCommand, ("add", "check", "list")),
-        (WorkerPeerCommand, ("notify", "peers", "report", "send")),
+        (WorkerPeerCommand, ("notify", "peers", "report", "send", "status")),
     )
 
     @classmethod
