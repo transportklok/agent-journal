@@ -149,3 +149,63 @@ def test_the_log_of_a_call_is_kept_outside_its_container_with_the_states_and_ses
     kept = (logs / "call-9.log").read_text()
     assert '{"state":"joined"}' in kept and '{"gpt_live":"started"}' in kept
     assert "keep_log.sh" in (BOT / "host" / "bot.sh").read_text()
+
+
+def bot_host(tmp_path, standby_running: bool) -> tuple[dict, Path]:
+    log = tmp_path / "docker-calls"
+    running = "true" if standby_running else "false"
+    env = host_stubs(tmp_path,
+                     '#!/bin/sh\n'
+                     f'echo "$*" >> "{log}"\n'
+                     f'[ "$1" = inspect ] && {{ [ "$4" = journal-voice-standby ] && echo {running} || echo false; }}\n'
+                     '[ "$1" = exec ] && cat > /dev/null\n'
+                     'exit 0\n',
+                     "#!/bin/sh\nexit 0\n")
+    return {**env, "CALL_OPENED_AT": "1796572079.500", "CALL_LOG_DIR": str(tmp_path / "logs")}, log
+
+
+def test_a_call_takes_over_the_waiting_standby_bot_and_hands_it_the_meet_and_the_moment_the_call_opened(tmp_path):
+    env, log = bot_host(tmp_path, standby_running=True)
+    result = subprocess.run(["sh", str(BOT / "host" / "bot.sh"), "7", "https://meet.google.com/abc-defg-hij"], env=env, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    calls = log.read_text().splitlines()
+    assert "rename journal-voice-standby journal-voice-call-7" in calls
+    assert any(line.startswith("exec -i journal-voice-call-7 sh -c") and "/tmp/handover.json" in line for line in calls)
+    assert not any(line.startswith("run ") and "journal-voice-call-7" in line for line in calls)
+
+
+def test_a_call_with_no_standby_bot_starts_one_cold_with_its_meet_and_the_moment_the_call_opened(tmp_path):
+    env, log = bot_host(tmp_path, standby_running=False)
+    result = subprocess.run(["sh", str(BOT / "host" / "bot.sh"), "7", "https://meet.google.com/abc-defg-hij"], env=env, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    cold = next(line for line in log.read_text().splitlines() if line.startswith("run ") and "journal-voice-call-7" in line)
+    assert "MEET_URL=https://meet.google.com/abc-defg-hij" in cold and "CALL_OPENED_AT=1796572079.500" in cold and "DISPLAY=:107" in cold
+    assert "rename" not in log.read_text()
+
+
+def test_the_standby_bot_starts_waiting_for_a_call_on_a_display_of_its_own_and_only_once(tmp_path):
+    env, log = bot_host(tmp_path, standby_running=False)
+    assert subprocess.run(["sh", str(BOT / "host" / "bot.sh"), "standby"], env=env, capture_output=True, text=True, timeout=10).returncode == 0
+    started = next(line for line in log.read_text().splitlines() if line.startswith("run "))
+    assert "--name journal-voice-standby" in started and "MEET_URL" not in started and re.search(r"DISPLAY=:9\d\d", started)
+    (tmp_path / "again").mkdir()
+    env, log = bot_host(tmp_path / "again", standby_running=True)
+    assert subprocess.run(["sh", str(BOT / "host" / "bot.sh"), "standby"], env=env, capture_output=True, text=True, timeout=10).returncode == 0
+    assert not any(line.startswith("run ") for line in log.read_text().splitlines())
+
+
+def test_a_bot_that_stops_without_a_closing_state_closes_its_call_and_one_that_ended_is_not_closed_twice(tmp_path):
+    for printed, expected in (('{"upstream_status":"failed"}', ["call state 9 ended"]),
+                              ('{"state":"joined"}\n{"state":"ended"}', ["call state 9 joined", "call state 9 ended"])):
+        recorded = tmp_path / "journal-calls"
+        recorded.unlink(missing_ok=True)
+        env = host_stubs(tmp_path, f"#!/bin/sh\n[ \"$1\" = logs ] && printf '%s\\n' '{printed}'\nexit 0\n", f'#!/bin/sh\necho "$*" >> "{recorded}"\n')
+        result = subprocess.run(["sh", str(BOT / "host" / "states.sh"), "journal-voice-call-9", "9"], env=env, capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, result.stderr
+        assert recorded.read_text().splitlines() == expected
+
+
+def test_the_bot_goes_straight_to_the_meet_and_logs_each_state_with_its_seconds_since_the_call_opened():
+    join = (BOT / "journal-voice" / "join.ts").read_text()
+    assert "protected async warmupGoogle(): Promise<void> {}" in join
+    assert "since_call_s: secondsSinceCall(call.openedAt, at)" in join

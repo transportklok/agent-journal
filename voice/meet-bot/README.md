@@ -65,6 +65,15 @@ the same Meet. It then starts the bot in it with `host/bot.sh <call> <meet>` (al
 state the bot prints on the journal's call (`journal call state <call> <state>`). `lobby` means the bot is waiting to be
 let in; `login_expired` means the signed-in profile reached Meet as a guest, so the bot leaves instead of knocking and
 admin@ must sign it in again (`signin`); `denied` means Meet refused it. `EXPECT_SIGNED_IN=0` lets a guest knock.
+A bot that stops without `ended`, `denied` or `login_expired` (a failed join, a container that died) is recorded as
+`ended`, so the call closes and the next request starts a new one.
+
+The journal runs `calls.bot_command` itself the moment the Meet exists, with `CALL_OPENED_AT` (epoch seconds). To skip the
+container's cold start (seconds, more on a loaded host), `bot.sh standby` keeps one bot, `journal-voice-standby`, started
+and waiting with its display, audio and code loaded; a call renames it to `journal-voice-call-<call>` and hands it the
+Meet in `/tmp/handover.json`, and the next standby starts at once. With no standby running the call starts cold. The bot
+goes straight to the Meet (upstream's google.com warm-up is skipped), and every state line in the call's log carries
+`since_call_s`, the seconds since the call opened. After `bot.sh build`, stop the standby so the next one runs the new image.
 
 The call button at the main agent in the viewer posts `/journal/calls` with a key per click and opens the waiting tab
 (`#/call/<call>`) in the same click; a second click while a call goes on gets the same call, a blocked tab is offered as a

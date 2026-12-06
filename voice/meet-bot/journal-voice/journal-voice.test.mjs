@@ -311,3 +311,15 @@ test('a delegated question past the budget is answered from the briefing without
   assert.deepEqual(session.sent, [{ type: 'response.item.create', item: { type: 'function_call_output', call_id: 'call_11', output: TOOL_BUDGET_SPENT } }]);
   assert.equal(fs.existsSync(`${io}/questions`), false);
 });
+
+test('a bot started with MEET_URL joins it at once, and a standby bot waits for the handover the host writes', async () => {
+  const { callToJoin, secondsSinceCall } = await import('./handover.mjs');
+  assert.deepEqual(await callToJoin({ MEET_URL: 'https://meet.google.com/abc-defg-hij', CALL_OPENED_AT: '1796572079.5' }), { meet: 'https://meet.google.com/abc-defg-hij', openedAt: 1796572079500 });
+  assert.deepEqual(await callToJoin({ MEET_URL: 'https://meet.google.com/abc-defg-hij' }), { meet: 'https://meet.google.com/abc-defg-hij', openedAt: undefined });
+  const file = `${fs.mkdtempSync(`${os.tmpdir()}/handover-`)}/handover.json`;
+  const waiting = callToJoin({}, file, 10);
+  setTimeout(() => fs.writeFileSync(file, JSON.stringify({ meet: 'https://meet.google.com/xyz-abcd-efg', opened_at: 100 })), 50);
+  assert.deepEqual(await waiting, { meet: 'https://meet.google.com/xyz-abcd-efg', openedAt: 100000 });
+  assert.equal(secondsSinceCall(100000, new Date(123456)), 23.5);
+  assert.equal(secondsSinceCall(undefined, new Date()), undefined);
+});

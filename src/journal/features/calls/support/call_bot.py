@@ -1,3 +1,4 @@
+import os
 import shlex
 import subprocess
 
@@ -22,4 +23,5 @@ class CallBot:
             return
         command = str(self.settings.option(CallsOptions.BOT_COMMAND)).strip()
         line = command.format(call=card.id, meet=shlex.quote(CallCard.meeting_uri(card)))
-        subprocess.Popen(shlex.split(line), cwd=self.config.root, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        opened = {"CALL_OPENED_AT": f"{card.creation_time.timestamp():.3f}"}
+        subprocess.Popen(shlex.split(line), cwd=self.config.root, env={**os.environ, **opened}, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

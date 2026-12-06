@@ -11,12 +11,17 @@ import { startGptLive } from './gpt-live-peer.mjs';
 import { LiveSession, stopOnEveryExit } from './live-session.mjs';
 import { pageUrl, takeRequest, TAB_TITLE } from './presenting.mjs';
 import { wavLevels, loudestBetween, secondsAbove, silenceWav } from './levels.mjs';
+import { callToJoin, secondsSinceCall } from './handover.mjs';
 
 const run = promisify(execFile);
 const SPEECH_DB = -45;
 
 /** MeetBot with a look at the page and a way to leave the call. */
 class JournalVoiceBot extends MeetBot {
+  /** Goes straight to the Meet: upstream's google.com warm-up costs seconds and, when it times out, the whole join. */
+  // @ts-ignore upstream declares this method private; the join calls it by name
+  protected async warmupGoogle(): Promise<void> {}
+
   /** Clicks Continue as guest, the step Meet now puts before the name field, then lets upstream fill the name. */
   // @ts-ignore upstream declares this method private; the join calls it by name
   protected async fillGuestNameIfNeeded(displayName: string): Promise<void> {
@@ -90,7 +95,8 @@ class JournalVoiceBot extends MeetBot {
 }
 
 const out = process.env.OUT_DIR ?? '/out';
-const requestedUrl = process.env.MEET_URL ?? '';
+const call = await callToJoin(process.env);
+const requestedUrl = call.meet ?? '';
 // A signed-in account's own language hides the English buttons upstream looks for, so the page is asked in English.
 const meetingUrl = requestedUrl && !requestedUrl.includes('hl=') ? `${requestedUrl}${requestedUrl.includes('?') ? '&' : '?'}hl=en` : requestedUrl;
 if (!/^https:\/\/meet\.google\.com\/[a-z0-9-]+/.test(meetingUrl)) {
@@ -129,7 +135,7 @@ const deadline = Date.now() + maxSeconds * 1000;
 async function observe(phase: string): Promise<void> {
   const at = new Date();
   for (const state of states.observe(phase, at)) {
-    const line = JSON.stringify({ state, at: at.toISOString(), meeting: meetingUrl });
+    const line = JSON.stringify({ state, at: at.toISOString(), meeting: meetingUrl, since_call_s: secondsSinceCall(call.openedAt, at) });
     console.log(line);
     await fs.appendFile(`${out}/states.jsonl`, `${line}\n`);
     await bot.screenshot(`${out}/state-${state}.png`);
