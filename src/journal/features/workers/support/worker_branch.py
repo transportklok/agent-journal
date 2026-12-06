@@ -14,6 +14,7 @@ from journal.support.listener_queue import ListenerQueue
 from journal.support.inner_repositories import InnerRepositories
 from journal.support.rejection import Rejection
 from journal.support.worktree_refs import BASES_REF, TIPS_REF
+from journal.support.timed_git import TimedGit
 from journal.support.worktree import Worktree
 from journal.repositories.environments import Environments
 from journal.repositories.setting_rows import SettingRows
@@ -74,10 +75,10 @@ class WorkerBranch:
         return tree.path if tree.path.is_dir() else self.config.root
 
     def git(self, *argv: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
-        return subprocess.run(["git", *argv], cwd=cwd or self.config.root, capture_output=True, text=True, timeout=GIT_TIMEOUT_SECONDS)
+        return TimedGit().run(["git", *argv], cwd or self.config.root, GIT_TIMEOUT_SECONDS)
 
     def checkout_git(self, *argv: str, cwd: Path) -> subprocess.CompletedProcess:
-        return subprocess.run(["git", *argv], cwd=cwd, capture_output=True, text=True, timeout=CHECKOUT_TIMEOUT_SECONDS)
+        return TimedGit().run(["git", *argv], cwd, CHECKOUT_TIMEOUT_SECONDS)
 
     def inner_folders(self) -> tuple[str, ...]:
         return InnerRepositories(self.config.root).names()
