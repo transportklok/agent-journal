@@ -13,7 +13,7 @@ so the bot never hears itself. `selftest` proves the graph without a meeting.
 ## Modes
 
 ```sh
-docker build -t journal-voice:latest voice/meet-bot
+sh voice/meet-bot/host/bot.sh build   # docker build, tagged journal-voice:latest
 docker run --rm -v "$PWD/out:/out" journal-voice selftest
 docker run --rm -v "$PWD/out:/out" -v voice-profile:/app/tmp/profiles -e MEET_URL=https://meet.google.com/abc-defg-hij journal-voice join
 docker run --rm -p 6080:6080 -v voice-profile:/app/tmp/profiles -e VNC_PASSWORD=... journal-voice signin
