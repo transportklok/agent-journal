@@ -19,7 +19,7 @@ class CallCard:
         moved = CallCard.moved(card.with_(data={**card.data, "space": space.name, "meeting_uri": space.meeting_uri}), CallState.READY)
         if bot_configured:
             return moved
-        return moved.with_(text=f"Journal Voice call {space.meeting_uri}: the Meet is ready, but no bot is configured (the setting calls.bot_command is empty), so none will join")
+        return moved.with_(text=f"Journal Voice call {space.meeting_uri}: the Meet is ready, but no bot configured: the setting calls.bot_command is empty, so none will join")
 
     @staticmethod
     def failed(card: Message, reason: str) -> Message:

@@ -18,5 +18,5 @@ def test_a_created_call_with_a_bot_says_the_bot_is_on_its_way():
 
 def test_a_created_call_without_a_configured_bot_says_none_is_configured():
     ready = CallCard.created(card(), space(), False)
-    assert "no bot is configured" in ready.text and "on its way" not in ready.text
+    assert "no bot configured" in ready.text and "on its way" not in ready.text
     assert CallCard.state(ready) == CallState.READY
