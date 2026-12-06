@@ -137,3 +137,15 @@ def test_a_proof_run_keeps_its_container_and_logs():
     text = (BOT / "journal-voice" / "gpt-live-roundtrip.mjs").read_text()
     stop = text[text.index("stopOnEveryExit(async"):text.index("startGptLive(")]
     assert "await writeReport(reason);" in stop
+
+
+def test_the_log_of_a_call_is_kept_outside_its_container_with_the_states_and_session_events(tmp_path):
+    env = host_stubs(tmp_path,
+                     '#!/bin/sh\n[ "$1" = logs ] && printf \'%s\\n\' \'2026-12-06T11:42:41Z {"state":"joined"}\' \'2026-12-06T11:42:46Z {"gpt_live":"started"}\'\nexit 0\n',
+                     "#!/bin/sh\nexit 0\n")
+    logs = tmp_path / "logs"
+    result = subprocess.run(["sh", str(BOT / "host" / "keep_log.sh"), "journal-voice-call-9", "9"], env={**env, "CALL_LOG_DIR": str(logs)}, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    kept = (logs / "call-9.log").read_text()
+    assert '{"state":"joined"}' in kept and '{"gpt_live":"started"}' in kept
+    assert "keep_log.sh" in (BOT / "host" / "bot.sh").read_text()
