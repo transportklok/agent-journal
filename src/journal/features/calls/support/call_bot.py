@@ -14,9 +14,12 @@ class CallBot:
     def __init__(self, settings: SettingRows, config: Config) -> None:
         self.settings, self.config = settings, config
 
+    def configured(self) -> bool:
+        return bool(str(self.settings.option(CallsOptions.BOT_COMMAND)).strip())
+
     def launched(self, card: Message) -> None:
-        command = str(self.settings.option(CallsOptions.BOT_COMMAND)).strip()
-        if not command:
+        if not self.configured():
             return
+        command = str(self.settings.option(CallsOptions.BOT_COMMAND)).strip()
         line = command.format(call=card.id, meet=shlex.quote(CallCard.meeting_uri(card)))
         subprocess.Popen(shlex.split(line), cwd=self.config.root, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

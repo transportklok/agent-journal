@@ -15,8 +15,11 @@ class CallCard:
         return Message(author=Author.SYSTEM, text=f"Journal Voice call: {CallState.CREATING.said()}", data={"kind": KIND, "state": CallState.CREATING}, idempotency=f"{REQUEST_PREFIX}{request}")
 
     @staticmethod
-    def created(card: Message, space: MeetSpace) -> Message:
-        return CallCard.moved(card.with_(data={**card.data, "space": space.name, "meeting_uri": space.meeting_uri}), CallState.READY)
+    def created(card: Message, space: MeetSpace, bot_configured: bool) -> Message:
+        moved = CallCard.moved(card.with_(data={**card.data, "space": space.name, "meeting_uri": space.meeting_uri}), CallState.READY)
+        if bot_configured:
+            return moved
+        return moved.with_(text=f"Journal Voice call {space.meeting_uri}: the Meet is ready, but no bot is configured (the setting calls.bot_command is empty), so none will join")
 
     @staticmethod
     def failed(card: Message, reason: str) -> Message:

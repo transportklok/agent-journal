@@ -1,7 +1,7 @@
 #!/bin/sh
 # Journal Voice in the Meet of a journal call: the bot joins with the signed-in profile and live voice, and the host serves
 # the session offer (with a fresh briefing), the delegated questions and the bot's states for that call. This is the
-# command the journal's setting calls.bot_command names: sh voice/meet-bot/host/bot.sh {call} {meet}
+# command the journal's setting calls.bot_command names: sh agent-journal/voice/meet-bot/host/bot.sh {call} {meet}
 # Usage: bot.sh <call> <meet url> [image, journal-voice]; leaves the four running.
 call=${1:?usage: bot.sh <call> <meet url> [image]}
 url=${2:?usage: bot.sh <call> <meet url> [image]}
