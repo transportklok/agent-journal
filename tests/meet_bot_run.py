@@ -257,3 +257,17 @@ def test_a_container_stopping_while_its_questions_are_listed_sends_the_journal_n
     result = subprocess.run(["sh", str(BOT / "host" / "questions.sh"), "journal-voice-stopping"], env=env, capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stderr
     assert not asked.exists()
+
+
+def test_the_question_relay_stops_once_its_container_cannot_be_reached_though_docker_reports_it_running(tmp_path):
+    asked = tmp_path / "asked"
+    env = host_stubs(tmp_path,
+                     '#!/bin/sh\n'
+                     'case "$1" in\n'
+                     '  inspect) echo true ;;\n'
+                     '  exec) echo "Error response from daemon: container is not running"; exit 1 ;;\n'
+                     'esac\nexit 0\n',
+                     f'#!/bin/sh\necho "$*" >> "{asked}"\n')
+    result = subprocess.run(["sh", str(BOT / "host" / "questions.sh"), "journal-voice-gone-but-listed"], env=env, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+    assert not asked.exists()
