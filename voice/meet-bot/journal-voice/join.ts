@@ -189,6 +189,8 @@ stopOnEveryExit(async (reason: string) => {
 
 try {
   await bot.join({ camera: false, microphone: true });
+  // A page that failed to load on a network error (a busy host) is loaded once more before the bot gives up.
+  if (bot.record.status === 'failed' && /net::ERR_/.test(bot.record.error ?? '')) await bot.join({ camera: false, microphone: true });
   if (bot.record.status === 'failed') {
     await bot.pressJoin();
     await new Promise((resolve) => setTimeout(resolve, 6000));
