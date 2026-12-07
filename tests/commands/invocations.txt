@@ -361,3 +361,8 @@ user library import --help
 user library update --help
 user library withdraw --help
 user library delete --help
+agent call start --help
+agent call state --help
+agent call briefing --help
+agent call ask --help
+agent call answer --help
