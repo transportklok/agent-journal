@@ -209,7 +209,7 @@ A subagent only reads. A worker writes: code in a worktree of its own, a documen
 - Send related work to the worker that knows it: `journal worker send <n> "<next job>"` keeps its session, memory and worktree.
 - Never dispatch a new worker for work one already out has done part of.
 - `--model <model>` or `--profile <profile>` on a send moves it to another model: stronger after three send-backs, cheaper for a settled shape.
-- `journal worker list` shows every worker and the subagents you started: state, task, model, spend and send-backs.
+- `journal worker list` shows every worker and the subagents you started: state, task, model, the tool uses of one still running or the spend of one that ended, and send-backs.
 - A worker with a task still queued clocks out of each task, which waits for the merge, and goes straight on to the
   next in its queue in the same session, with no test run and telling you nothing.
 - Proving the last point of a task hands a queued worker the next.
