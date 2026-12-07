@@ -663,6 +663,11 @@ class WorkerBranch:
         leftover = self.remaining(worker)
         if leftover:
             return f"its worktree {folder} stays, since it holds {len(leftover)} uncommitted files or unpushed commits: {', '.join(leftover[:10])}"
+        return self.let_go(worker)
+
+    def let_go(self, worker: Worker) -> str:
+        """Removes the worker's worktree and branch, whatever it still holds, keeping its last commit as a tip."""
+        folder = self.folder(worker)
         repositories = self.repositories(worker)
         for repository in repositories:
             tip = self.tip(repository, worker)
