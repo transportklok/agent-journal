@@ -35,9 +35,15 @@ data-binary = \"@$work/body.json\"" -- curl -s -K - https://api.openai.com/v1/li
   if python3 -c "
 import json,sys
 r=json.load(open('$work/response.json'))
-if 'transport' not in r: print('exchange failed:',json.dumps(r)[:800],file=sys.stderr); sys.exit(1)
+if 'transport' not in r:
+    print('exchange failed:',json.dumps(r)[:800],file=sys.stderr)
+    open('$work/refused.txt','w').write('OpenAI refused the session: '+str(r.get('error',{}).get('message',json.dumps(r)[:400])))
+    sys.exit(1)
 open('$work/answer.sdp','w').write(r['transport']['sdp'])
 print('session',r.get('session',{}).get('id'))"; then
     docker exec -i "$c" sh -c 'cat > /gl-io/answer.tmp && mv /gl-io/answer.tmp /gl-io/answer.sdp' < "$work/answer.sdp"
+  else
+    # A refused session (a spent key, a bad offer) is told to the bot at once, which says why instead of waiting for an answer.
+    docker exec -i "$c" sh -c 'cat > /gl-io/exchange.err' < "$work/refused.txt"
   fi
 done

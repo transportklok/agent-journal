@@ -64,7 +64,7 @@ else
   ensure_image "$image" 2>> "$log" || fail "image $image is missing and could not be built"
   start_bot "$c" "$((100 + call % 800))" "$image" -e MEET_URL="$url" -e CALL_OPENED_AT="${CALL_OPENED_AT:-}" 2>> "$log" || fail "docker run of $image failed"
 fi
-setsid nohup sh "$here/exchange.sh" "$c" >/dev/null 2>&1 < /dev/null &
+setsid nohup sh "$here/exchange.sh" "$c" >> "$log" 2>&1 < /dev/null &
 setsid nohup sh "$here/questions.sh" "$c" >/dev/null 2>&1 < /dev/null &
 setsid nohup sh "$here/keep_log.sh" "$c" "$call" >/dev/null 2>&1 < /dev/null &
 setsid nohup sh "$here/states.sh" "$c" "$call" >/dev/null 2>&1 < /dev/null &

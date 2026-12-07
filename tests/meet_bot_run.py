@@ -272,3 +272,24 @@ def test_the_question_relay_stops_once_its_container_cannot_be_reached_though_do
     result = subprocess.run(["sh", str(BOT / "host" / "questions.sh"), "journal-voice-gone-but-listed"], env=env, capture_output=True, text=True, timeout=20)
     assert result.returncode == 0, result.stderr
     assert not asked.exists()
+
+
+def test_a_session_openai_refuses_is_told_to_the_bot_at_once_with_openais_reason(tmp_path):
+    told = tmp_path / "exchange.err"
+    env = host_stubs(tmp_path,
+                     '#!/bin/sh\n'
+                     'case "$*" in\n'
+                     '  "inspect"*) echo true ;;\n'
+                     '  "exec "*" test -s "*) exit 0 ;;\n'
+                     '  "exec -i "*"exchange.err"*) cat > "' + str(told) + '" ;;\n'
+                     '  "exec "*) echo \'{"session":{"instructions":"x"}}\' ;;\n'
+                     'esac\nexit 0\n',
+                     '#!/bin/sh\n'
+                     '[ "$1 $2" = "call briefing" ] && echo "# Journal briefing" && exit 0\n'
+                     'while [ "$#" -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\n'
+                     'echo \'{"error":{"message":"Your API key has reached its configured spend limit.","code":"api_key_spend_limit_exceeded"}}\' > "$out"\n')
+    result = subprocess.run(["sh", str(BOT / "host" / "exchange.sh"), "journal-voice-spent"], env=env, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert told.read_text() == "OpenAI refused the session: Your API key has reached its configured spend limit."
+    assert "exchange failed" in result.stderr
+    assert '"$here/exchange.sh" "$c" >> "$log" 2>&1' in (BOT / "host" / "bot.sh").read_text()
