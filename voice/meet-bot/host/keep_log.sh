@@ -6,4 +6,4 @@ c=${1:?usage: keep_log.sh <container> <call>}
 call=${2:?usage: keep_log.sh <container> <call>}
 dir=${CALL_LOG_DIR:-$HOME/journal-voice-calls}
 mkdir -p "$dir" || exit 1
-exec docker logs -f --timestamps "$c" > "$dir/call-$call.log" 2>&1
+exec docker logs -f --timestamps "$c" >> "$dir/call-$call.log" 2>&1
