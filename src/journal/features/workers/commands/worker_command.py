@@ -398,9 +398,14 @@ class WorkerCommand(Command):
             print("no worker or subagent to act on")
         return 0
 
-    @staticmethod
-    def standing_line(worker: Worker) -> str:
-        return f"{'':>16}on {worker.model}, ${worker.cost_dollars:.2f} at API prices, sent back {worker.rejections()} times on this task"
+    def standing_line(self, worker: Worker) -> str:
+        spend = self.activity(worker) if worker.is_running() else f"${worker.cost_dollars:.2f} at API prices"
+        return f"{'':>16}on {worker.model}, {spend}, sent back {worker.rejections()} times on this task"
+
+    def activity(self, worker: Worker) -> str:
+        """What a running worker has done so far, since its cost is recorded only when its run ends."""
+        agent = self.agents.session_agents({worker.session}).get(worker.session)
+        return f"{agent.tool_uses if agent else 0} tool uses so far, its cost known when its run ends"
 
     def print_subagents(self, session: str | None) -> None:
         subagents = [] if session is None else self.subagents.session_subagents(session)
