@@ -209,6 +209,7 @@ def test_the_bot_goes_straight_to_the_meet_and_logs_each_state_with_its_seconds_
     join = (BOT / "journal-voice" / "join.ts").read_text()
     assert "protected async warmupGoogle(): Promise<void> {}" in join
     assert "await this.page?.waitForTimeout(Math.min(minMs, 1500));" in join
+    assert "/net::ERR_/.test(bot.record.error ?? '')) await bot.join(" in join
     assert "since_call_s: secondsSinceCall(call.openedAt, at)" in join
 
 
