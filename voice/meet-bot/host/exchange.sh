@@ -34,7 +34,8 @@ header = \"Content-Type: application/json\"
 data-binary = \"@$work/body.json\"" -- curl -s -K - https://api.openai.com/v1/live/sessions -o "$work/response.json"
   if python3 -c "
 import json,sys
-r=json.load(open('$work/response.json'))
+try: r=json.load(open('$work/response.json'))
+except (OSError,ValueError): r={'error':{'message':'no readable answer from OpenAI (network or curl failure)'}}
 if 'transport' not in r:
     print('exchange failed:',json.dumps(r)[:800],file=sys.stderr)
     open('$work/refused.txt','w').write('OpenAI refused the session: '+str(r.get('error',{}).get('message',json.dumps(r)[:400])))
