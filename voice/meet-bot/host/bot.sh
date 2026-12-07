@@ -20,6 +20,13 @@ free_display() {
   echo "$n"
 }
 
+# Builds the bot's image when the host has lost it (a docker clean-up removes an image no container uses).
+ensure_image() {
+  docker image inspect "$1" >/dev/null 2>&1 && return 0
+  case "$1" in *:*) tag=$1 ;; *) tag="$1:latest" ;; esac
+  docker build -q -t "$tag" "$here/.." >/dev/null
+}
+
 # Starts a bot container named $1 on display $2 with image $3; extra docker options follow.
 start_bot() {
   name=$1 display=$2 img=$3
@@ -31,6 +38,7 @@ start_bot() {
 
 if [ "$1" = standby ]; then
   docker inspect -f '{{.State.Running}}' "$standby" 2>/dev/null | grep -q true && exit 0
+  ensure_image "${2:-journal-voice}" || exit 1
   start_bot "$standby" "$(free_display 900)" "${2:-journal-voice}"
   exit $?
 fi
@@ -39,11 +47,22 @@ call=${1:?usage: bot.sh <call> <meet url> [image]}
 url=${2:?usage: bot.sh <call> <meet url> [image]}
 image=${3:-journal-voice}
 c="journal-voice-call-$call"
+log_dir=${CALL_LOG_DIR:-$HOME/journal-voice-calls}
+mkdir -p "$log_dir"
+log="$log_dir/call-$call.log"
+
+# Notes why the bot could not start in the call's log and ends the call, so it never waits on a bot that is not coming.
+fail() {
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) bot.sh: $1" >> "$log"
+  ${JOURNAL:-journal} call state "$call" ended >/dev/null 2>&1
+  exit 1
+}
 handover=$(printf '{"meet":"%s","opened_at":"%s"}' "$url" "${CALL_OPENED_AT:-}")
 if docker inspect -f '{{.State.Running}}' "$standby" 2>/dev/null | grep -q true && docker rename "$standby" "$c" 2>/dev/null; then
-  printf '%s' "$handover" | docker exec -i "$c" sh -c 'cat > /tmp/handover.tmp && mv /tmp/handover.tmp /tmp/handover.json' || exit 1
+  printf '%s' "$handover" | docker exec -i "$c" sh -c 'cat > /tmp/handover.tmp && mv /tmp/handover.tmp /tmp/handover.json' 2>> "$log" || fail "could not hand the call to the standby bot"
 else
-  start_bot "$c" "$((100 + call % 800))" "$image" -e MEET_URL="$url" -e CALL_OPENED_AT="${CALL_OPENED_AT:-}" || exit 1
+  ensure_image "$image" 2>> "$log" || fail "image $image is missing and could not be built"
+  start_bot "$c" "$((100 + call % 800))" "$image" -e MEET_URL="$url" -e CALL_OPENED_AT="${CALL_OPENED_AT:-}" 2>> "$log" || fail "docker run of $image failed"
 fi
 setsid nohup sh "$here/exchange.sh" "$c" >/dev/null 2>&1 < /dev/null &
 setsid nohup sh "$here/questions.sh" "$c" >/dev/null 2>&1 < /dev/null &

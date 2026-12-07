@@ -11,8 +11,19 @@ answered() {
 while :; do
   # A stopped container asks nothing more, so the loop ends with it.
   [ "$(docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null)" = true ] || exit 0
-  for id in $(docker exec "$c" sh -c 'ls /gl-io/questions 2>/dev/null | sed -n "s/\.json$//p"'); do
-    question=$(docker exec "$c" sh -c "cat /gl-io/questions/$id.json && rm /gl-io/questions/$id.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["question"])')
+  # A listing that fails (the container stopping between the check and the exec) prints docker's error, never question ids.
+  # Ten failed listings in a row mean the container is gone even when docker still reports it running.
+  if ! ids=$(docker exec "$c" sh -c 'ls /gl-io/questions 2>/dev/null | sed -n "s/\.json$//p"' 2>/dev/null); then
+    failed=$((${failed:-0} + 1))
+    [ "$failed" -lt 10 ] || exit 0
+    sleep 0.5
+    continue
+  fi
+  failed=0
+  for id in $ids; do
+    case "$id" in *[!A-Za-z0-9_-]*) continue ;; esac
+    question=$(docker exec "$c" sh -c "cat /gl-io/questions/$id.json && rm /gl-io/questions/$id.json" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["question"])' 2>/dev/null)
+    [ -n "$question" ] || continue
     # The reply is pushed into the container by the journal itself when it is posted (the call's PushCallAnswer listener).
     message=$(${JOURNAL:-journal} call ask "$question" --container "$c" --question-id "$id" | sed -n 's/^message //p')
     # A question the journal refused to take is answered at once, so the bot says so instead of waiting in silence.
