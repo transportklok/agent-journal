@@ -209,3 +209,36 @@ def test_the_bot_goes_straight_to_the_meet_and_logs_each_state_with_its_seconds_
     join = (BOT / "journal-voice" / "join.ts").read_text()
     assert "protected async warmupGoogle(): Promise<void> {}" in join
     assert "since_call_s: secondsSinceCall(call.openedAt, at)" in join
+
+
+def test_a_call_on_a_host_that_lost_the_bot_image_builds_it_before_starting_the_bot(tmp_path):
+    log = tmp_path / "docker-calls"
+    env = host_stubs(tmp_path,
+                     '#!/bin/sh\n'
+                     f'echo "$*" >> "{log}"\n'
+                     '[ "$1 $2" = "image inspect" ] && exit 1\n'
+                     '[ "$1" = inspect ] && echo false\n'
+                     'exit 0\n',
+                     "#!/bin/sh\nexit 0\n")
+    result = subprocess.run(["sh", str(BOT / "host" / "bot.sh"), "7", "https://meet.google.com/abc-defg-hij"], env={**env, "CALL_LOG_DIR": str(tmp_path / "logs")}, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    calls = log.read_text().splitlines()
+    built = next(i for i, line in enumerate(calls) if line.startswith("build ") and "journal-voice:latest" in line)
+    started = next(i for i, line in enumerate(calls) if line.startswith("run ") and "journal-voice-call-7" in line)
+    assert built < started
+
+
+def test_a_bot_that_cannot_start_says_why_in_the_call_log_and_ends_the_call(tmp_path):
+    recorded = tmp_path / "journal-calls"
+    env = host_stubs(tmp_path,
+                     '#!/bin/sh\n'
+                     '[ "$1" = inspect ] && echo false\n'
+                     '[ "$1" = run ] && echo "Unable to find image journal-voice:latest locally" >&2 && exit 125\n'
+                     'exit 0\n',
+                     f'#!/bin/sh\necho "$*" >> "{recorded}"\n')
+    logs = tmp_path / "logs"
+    result = subprocess.run(["sh", str(BOT / "host" / "bot.sh"), "7", "https://meet.google.com/abc-defg-hij"], env={**env, "CALL_LOG_DIR": str(logs)}, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 1
+    kept = (logs / "call-7.log").read_text()
+    assert "Unable to find image journal-voice:latest locally" in kept and "bot.sh: docker run of journal-voice failed" in kept
+    assert recorded.read_text().splitlines() == ["call state 7 ended"]
