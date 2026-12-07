@@ -121,6 +121,17 @@ class Tasks(ScopedRepository[Task]):
     def unclosed_page(self, rows: int) -> list[Task]:
         return self.selected(self.unclosed_query().order_descending("priority").order("id").limit(rows))
 
+    def state_query(self, state: TaskState) -> Query:
+        return self.query().filter(state=state.value)
+
+    def state_count(self, state: TaskState) -> int:
+        return self.counted(self.state_query(state))
+
+    def state_page(self, state: TaskState, oldest: bool, rows: int, skipped: int) -> list[Task]:
+        ordered = self.state_query(state)
+        ordered = ordered.order("id") if oldest else ordered.order_descending("id")
+        return self.selected(ordered.limit(rows).offset(skipped))
+
     def unclosed_count(self) -> int:
         return self.counted(self.unclosed_query())
 
