@@ -144,7 +144,11 @@ class DepartureCommand(Command):
             return
         folder = self.branch.place(worker)
         if not TestSelection.parsed(tests).names_tests(folder):
-            raise Rejection(f"name the tests for {', '.join(self.branch.touched(worker) or ()) or 'your changes'}: journal clock-out \"<report>\" --tests \"<args>\"")
+            touched = self.branch.touched(worker) or ()
+            if touched:
+                raise Rejection(f"name the tests for {', '.join(touched)}: journal clock-out \"<report>\" --tests \"<args>\"")
+            raise Rejection('name the tests for your changes: journal clock-out "<report>" --tests "<args>"; '
+                            'if you changed no file, say so instead: journal clock-out "<report>" --tests "none: <why>"')
         turn, run_lines = self.turns.checked(worker, self.with_affected(worker, tests.strip(), folder), caller)
         if not turn.has_passed():
             raise Rejection(f"your tests did not pass, so your clock-out does not stand: fix them and clock out again\n{run_lines}")
