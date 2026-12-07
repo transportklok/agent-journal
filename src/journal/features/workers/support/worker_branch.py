@@ -278,7 +278,7 @@ class WorkerBranch:
         return [commit for patch, commit in own.items() if patch not in pushed]
 
     def status_files(self, folder: Path) -> list[str]:
-        entries = iter(self.git("status", "--porcelain=v1", "-z", cwd=folder).stdout.split("\0"))
+        entries = iter(self.git("--no-optional-locks", "status", "--porcelain=v1", "-z", cwd=folder).stdout.split("\0"))
         files = []
         for entry in filter(None, entries):
             files.append(entry[3:])

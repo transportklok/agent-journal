@@ -29,7 +29,7 @@ class GitDataReader:
 
     def status_files(self) -> str:
         try:
-            finished = subprocess.run(["git", "status", "--short"], cwd=self.config.root, capture_output=True, text=True, timeout=3)
+            finished = subprocess.run(["git", "--no-optional-locks", "status", "--short"], cwd=self.config.root, capture_output=True, text=True, timeout=3)
         except (OSError, subprocess.SubprocessError):
             return "none"
         files = [line[3:] for line in finished.stdout.splitlines() if line.strip()] if finished.returncode == 0 else []

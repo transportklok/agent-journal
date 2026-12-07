@@ -36,7 +36,7 @@ class FileModificationTracker:
         return {path: os.stat(path).st_mtime_ns if os.path.isfile(path) else 0 for path in paths}
 
     def changed_paths(self) -> list[str]:
-        entries = iter(subprocess.run(["git", "status", "--porcelain", "-uall", "-z"], cwd=self.root, capture_output=True, text=True, timeout=10).stdout.split("\0"))
+        entries = iter(subprocess.run(["git", "--no-optional-locks", "status", "--porcelain", "-uall", "-z"], cwd=self.root, capture_output=True, text=True, timeout=10).stdout.split("\0"))
         paths = []
         for entry in entries:
             if len(entry) > 3:
