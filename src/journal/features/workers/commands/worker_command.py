@@ -129,6 +129,7 @@ class WorkerCommand(Command):
         discard = self.verb(verbs, "discard", "retire a worker and throw its unmerged commits away, on purpose")
         discard.add_argument("n", type=int)
         discard.add_argument("--why", required=True, help="why its work is thrown away instead of merged")
+        self.verb(verbs, "clear", "remove a retired worker's worktree, its uncommitted files and unpushed commits kept first as refs/journal/saved/<worktree> in each repository; refused while a process or container uses it").add_argument("n", type=int)
         self.verb(verbs, "list", "every worker, and the subagents this agent started")
         self.verb(verbs, "open", "the workers still to act on: out, clocked out with work to check, or ended without clocking out, and the subagents still running")
         self.verb(verbs, "peers", "for a worker: the other workers of the agent that dispatched it, out or idle, and what each is on")
@@ -366,6 +367,10 @@ class WorkerCommand(Command):
     def discard(self, args: Namespace, caller: Caller) -> int:
         worker, dropped = self.actions.discard(args.n, args.why, caller.actor)
         print(f"worker {worker.id} is retired and its work thrown away: {args.why}" + (f"; {dropped}" if dropped else ""))
+        return 0
+
+    def clear(self, args: Namespace, caller: Caller) -> int:
+        print(f"worker {args.n}: {self.actions.clear(args.n)}")
         return 0
 
     def peers(self, args: Namespace, caller: Caller) -> int:

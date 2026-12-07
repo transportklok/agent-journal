@@ -2129,6 +2129,16 @@ options:
   -h, --help  show this help message and exit
   --why WHY   why its work is thrown away instead of merged
 
+$ agent: journal worker clear --help
+exit 0
+usage: journal worker clear [-h] n
+
+positional arguments:
+  n
+
+options:
+  -h, --help  show this help message and exit
+
 $ agent: journal worker release --help
 exit 0
 usage: journal worker release [-h] [--drop] n
