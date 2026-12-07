@@ -208,6 +208,7 @@ def test_a_bot_that_stops_without_a_closing_state_closes_its_call_and_one_that_e
 def test_the_bot_goes_straight_to_the_meet_and_logs_each_state_with_its_seconds_since_the_call_opened():
     join = (BOT / "journal-voice" / "join.ts").read_text()
     assert "protected async warmupGoogle(): Promise<void> {}" in join
+    assert "await this.page?.waitForTimeout(Math.min(minMs, 1500));" in join
     assert "since_call_s: secondsSinceCall(call.openedAt, at)" in join
 
 
@@ -242,3 +243,17 @@ def test_a_bot_that_cannot_start_says_why_in_the_call_log_and_ends_the_call(tmp_
     kept = (logs / "call-7.log").read_text()
     assert "Unable to find image journal-voice:latest locally" in kept and "bot.sh: docker run of journal-voice failed" in kept
     assert recorded.read_text().splitlines() == ["call state 7 ended"]
+
+
+def test_a_container_stopping_while_its_questions_are_listed_sends_the_journal_no_question(tmp_path):
+    runs, asked = tmp_path / "runs", tmp_path / "asked"
+    env = host_stubs(tmp_path,
+                     '#!/bin/sh\n'
+                     'case "$1" in\n'
+                     '  inspect) echo x >> "' + str(runs) + '"; [ "$(wc -l < "' + str(runs) + '")" -le 2 ] && echo true || echo false ;;\n'
+                     '  exec) echo "OCI runtime exec failed: cannot exec in a stopped state"; exit 126 ;;\n'
+                     'esac\nexit 0\n',
+                     f'#!/bin/sh\necho "$*" >> "{asked}"\necho "message 1"\n')
+    result = subprocess.run(["sh", str(BOT / "host" / "questions.sh"), "journal-voice-stopping"], env=env, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert not asked.exists()

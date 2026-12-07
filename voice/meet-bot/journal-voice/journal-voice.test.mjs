@@ -323,3 +323,12 @@ test('a bot started with MEET_URL joins it at once, and a standby bot waits for 
   assert.equal(secondsSinceCall(100000, new Date(123456)), 23.5);
   assert.equal(secondsSinceCall(undefined, new Date()), undefined);
 });
+
+test("the profile's service workers and caches are dropped before a join and its cookies, the login, are kept", async () => {
+  const { dropStoredPages } = await import('./profile.mjs');
+  const profile = fs.mkdtempSync(`${os.tmpdir()}/profile-`);
+  for (const folder of ['Default/Service Worker/ScriptCache', 'Default/Cache/Cache_Data', 'Default/Code Cache/js']) fs.mkdirSync(`${profile}/${folder}`, { recursive: true });
+  fs.writeFileSync(`${profile}/Default/Cookies`, 'login');
+  await dropStoredPages(profile);
+  assert.deepEqual(fs.readdirSync(`${profile}/Default`), ['Cookies']);
+});

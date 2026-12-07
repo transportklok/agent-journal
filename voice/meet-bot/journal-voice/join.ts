@@ -12,6 +12,7 @@ import { LiveSession, stopOnEveryExit } from './live-session.mjs';
 import { pageUrl, takeRequest, TAB_TITLE } from './presenting.mjs';
 import { wavLevels, loudestBetween, secondsAbove, silenceWav } from './levels.mjs';
 import { callToJoin, secondsSinceCall } from './handover.mjs';
+import { dropStoredPages } from './profile.mjs';
 
 const run = promisify(execFile);
 const SPEECH_DB = -45;
@@ -21,6 +22,12 @@ class JournalVoiceBot extends MeetBot {
   /** Goes straight to the Meet: upstream's google.com warm-up costs seconds and, when it times out, the whole join. */
   // @ts-ignore upstream declares this method private; the join calls it by name
   protected async warmupGoogle(): Promise<void> {}
+
+  /** Waits at most a second and a half: upstream's seconds-long human-like pauses only delay the join, and the bot's loop reads the call's state each second after it. */
+  // @ts-ignore upstream declares this method private; the join calls it by name
+  protected async randomWait(minMs: number, maxMs: number): Promise<void> {
+    await this.page?.waitForTimeout(Math.min(minMs, 1500));
+  }
 
   /** Clicks Continue as guest, the step Meet now puts before the name field, then lets upstream fill the name. */
   // @ts-ignore upstream declares this method private; the join calls it by name
@@ -96,6 +103,7 @@ class JournalVoiceBot extends MeetBot {
 
 const out = process.env.OUT_DIR ?? '/out';
 const call = await callToJoin(process.env);
+await dropStoredPages(process.env.PROFILE_DIR!);
 const requestedUrl = call.meet ?? '';
 // A signed-in account's own language hides the English buttons upstream looks for, so the page is asked in English.
 const meetingUrl = requestedUrl && !requestedUrl.includes('hl=') ? `${requestedUrl}${requestedUrl.includes('?') ? '&' : '?'}hl=en` : requestedUrl;
