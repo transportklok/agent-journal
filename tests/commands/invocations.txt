@@ -269,6 +269,7 @@ agent worker merge --help
 agent worker rebase --help
 agent worker drain --help
 agent worker discard --help
+agent worker clear --help
 agent worker release --help
 agent worker complete --help
 agent worker stop --help

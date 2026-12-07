@@ -5342,6 +5342,77 @@ def test_a_worktree_with_an_unpushed_commit_in_a_nested_repository_folder_is_kep
     assert "stays" in outcome and f"mobile commit {commit[:9]}" in outcome and folder.is_dir(), outcome
 
 
+def docker_listing(app: App, monkeypatch, mounts: str) -> None:
+    """A docker on the PATH that lists one running container with the mounts given, one tab-separated line of its name and sources, or none when they are empty."""
+    folder = app.config.root.parent / "fake-docker"
+    folder.mkdir(exist_ok=True)
+    (folder / "docker").write_text(f'#!/bin/sh\nif [ "$1" = ps ]; then [ -n "{mounts}" ] && echo c1; exit 0; fi\nprintf "%s\\n" "{mounts}"\n')
+    (folder / "docker").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{folder}:{os.environ['PATH']}")
+
+
+def retired_worker_with_unsaved_work(app: App, monkeypatch) -> Path:
+    """A retired worker on platform whose worktree holds an uncommitted platform file and an untracked project file, on a machine where no container runs; its folder."""
+    from journal.repositories.workers import Workers
+    workspace_made(app, ("platform",))
+    _, folder, _ = worktree_worker(app, monkeypatch, "platform totals")
+    (folder / "platform" / "app.php").write_text("<?php\n// changed, never committed\n")
+    (folder / "notes.md").write_text("notes never added\n")
+    docker_listing(app, monkeypatch, "")
+    with app.container.get(Scope).environment(MAIN):
+        workers = app.container.get(Workers)
+        workers.save(workers.find(1).finished(2.0, "its report was acted on"), Actor.system())
+    return folder
+
+
+def cleared(app: App, n: int = 1) -> str:
+    from journal.features.workers.support.worker_actions import WorkerActions
+    with app.container.get(Scope).environment(MAIN):
+        return app.container.get(WorkerActions).clear(n)
+
+
+def test_a_retired_workers_worktree_is_removed_once_its_unsaved_work_is_kept_in_git(app: App, monkeypatch):
+    """7 Dec: 16 retired workers' worktrees held uncommitted work saved by hand, and no route could remove them."""
+    folder = retired_worker_with_unsaved_work(app, monkeypatch)
+    outcome = cleared(app)
+    ref = f"refs/journal/saved/{folder.name}"
+    assert not folder.exists() and ref in outcome and "removed" in outcome, outcome
+    assert git_run(app.config.root / "platform", "show", f"{ref}:app.php").stdout == "<?php\n// changed, never committed\n"
+    assert git_run(app.config.root, "show", f"{ref}:notes.md").stdout == "notes never added\n"
+
+
+def test_a_retired_workers_worktree_a_container_mounts_stays_whole(app: App, monkeypatch):
+    from journal.support.rejection import Rejection
+    folder = retired_worker_with_unsaved_work(app, monkeypatch)
+    docker_listing(app, monkeypatch, f"/stack-backend\t/var/lib\t{folder}/platform")
+    with pytest.raises(Rejection, match="container stack-backend"):
+        cleared(app)
+    assert (folder / "platform" / "app.php").read_text().endswith("never committed\n")
+    assert git_run(app.config.root / "platform", "rev-parse", "--verify", "-q", f"refs/journal/saved/{folder.name}").returncode != 0, "nothing is saved while it is in use"
+
+
+def test_a_retired_workers_worktree_a_process_works_in_stays_whole(app: App, monkeypatch):
+    from journal.support.rejection import Rejection
+    folder = retired_worker_with_unsaved_work(app, monkeypatch)
+    sleeping = subprocess.Popen(["sleep", "30"], cwd=folder / "platform")
+    try:
+        with pytest.raises(Rejection, match=f"process {sleeping.pid}"):
+            cleared(app)
+    finally:
+        sleeping.kill()
+        sleeping.wait()
+    assert (folder / "notes.md").is_file()
+
+
+def test_a_worker_not_retired_keeps_its_worktree(app: App, monkeypatch):
+    from journal.support.rejection import Rejection
+    workspace_made(app, ("platform",))
+    _, folder, _ = worktree_worker(app, monkeypatch, "platform totals")
+    with pytest.raises(Rejection, match="not retired"):
+        cleared(app)
+    assert folder.is_dir()
+
+
 def test_an_uncommitted_file_in_an_inner_worktree_is_committed_by_the_journal_at_clock_out_whatever_the_users_git_config(app: App, monkeypatch):
     workspace_made(app, ("platform",))
     _, folder, caller = worktree_worker(app, monkeypatch, "platform totals")

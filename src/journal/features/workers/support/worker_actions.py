@@ -8,6 +8,8 @@ from journal.events.moments.worker_work_merged import WorkerWorkMerged
 from journal.events.rows.worker_revived import WorkerRevived
 from journal.features.workers.support.clock_outs_running import ClockOutsRunning
 from journal.features.workers.support.failed_runs import FailedRuns
+from journal.features.workers.support.folder_users import FolderUsers
+from journal.features.workers.support.worktree_save import WorktreeSave
 from journal.events.moments.worker_merge_clash import WorkerMergeClash
 from journal.features.workers.support.merge_clash import MergeClash
 from journal.support.hook_timings import HookTimings
@@ -59,8 +61,8 @@ REDO_MOVE = REJECTION_MOVE
 class WorkerActions:
     """What is done to a worker after its dispatch, by its command and from the viewer alike, each under the worker's lock: its next job sent, a new task handed to it before its session is started or told, or a point sent back, into the session it still runs in when its process lives on, so it never runs in two sessions and keeps its token, else in a new run of its last session; a word informed while it runs, a stop, a retire. A check names the task the worker is on, or one of its queue it finished, which waits for the same merge; every point found short is saved at once, the last one's save sending the worker back with the others' reasons too, since that send-back ends its clock-out; one unchecked point of any task the merge would close refuses the whole merge, naming the task."""
 
-    def __init__(self, workers: Workers, runner: WorkerRunner, providers: Providers, inbox: SessionInbox, branch: WorkerBranch, tasks: Tasks, proofs: Proofs, events: CommandEvents, failures: FailedRuns, settings: SettingRows, merger: Merger, time_source: TimeSource, statuses: MergeStatuses, assigner: WorkerTaskAssigner, clock_outs: ClockOutsRunning, timings: HookTimings) -> None:
-        self.assigner, self.clock_outs, self.timings = assigner, clock_outs, timings
+    def __init__(self, workers: Workers, runner: WorkerRunner, providers: Providers, inbox: SessionInbox, branch: WorkerBranch, tasks: Tasks, proofs: Proofs, events: CommandEvents, failures: FailedRuns, settings: SettingRows, merger: Merger, time_source: TimeSource, statuses: MergeStatuses, assigner: WorkerTaskAssigner, clock_outs: ClockOutsRunning, timings: HookTimings, save: WorktreeSave, users: FolderUsers) -> None:
+        self.assigner, self.clock_outs, self.timings, self.save, self.users = assigner, clock_outs, timings, save, users
         self.workers, self.runner, self.providers, self.inbox, self.branch, self.tasks, self.proofs, self.events = workers, runner, providers, inbox, branch, tasks, proofs, events
         self.failures, self.settings, self.merger, self.time_source, self.statuses = failures, settings, merger, time_source, statuses
 
@@ -407,6 +409,21 @@ class WorkerActions:
 
     def discard(self, n: int, reason: str, actor: Actor) -> tuple[Worker, str]:
         return self.retired(n, f"its work thrown away: {reason}", actor)
+
+    def clear(self, n: int) -> str:
+        """Keeps a retired worker's unsaved work in git and removes its worktree; refused while anything still uses the folder."""
+        worker = self.workers.find(n)
+        folder = self.branch.folder(worker)
+        if not worker.adopted:
+            raise Rejection(f"worker {n} is not retired: `journal worker complete {n}` or `journal worker discard {n}` first")
+        if not worker.worktree or not folder.is_dir():
+            raise Rejection(f"worker {n} has no worktree at {folder}")
+        users = self.users.users(folder)
+        if users:
+            raise Rejection(f"the worktree {folder} is still used by {', '.join(users[:10])}, so it stays")
+        saved = self.save.saved(worker)
+        kept = f"; its unsaved work in {', '.join(saved)} is kept as {self.save.ref(worker)}" if saved else ""
+        return self.branch.let_go(worker) + kept
 
     def retired(self, n: int, reason: str, actor: Actor) -> tuple[Worker, str]:
         with self.runner.lock(n):
