@@ -5,6 +5,7 @@ from journal.console.command import Command
 from journal.support.caller import Caller
 from journal.engine.clock import Clock
 from journal.support.rejection import Rejection
+from journal.models.task_state import TaskState
 from journal.features.tasks.active_task import ActiveTask
 from journal.features.tasks.support.task_briefing import TaskBriefing
 from journal.features.tasks.support.block_check import BlockCheck
@@ -102,7 +103,12 @@ class TaskCommand(Command):
         priorities = self.verb(verbs, "priorities", "the open tasks you made at the default priority: confirm states that normal is right for each")
         priorities.add_argument("action", choices=("confirm",))
         self.verb(verbs, "show", "a task whole: its title, state, plan and phase, brief and every log line in order").add_argument("n", help="the task's number, or current for the task in hand")
-        self.verb(verbs, "list", "every task here not closed, and how many are done or cancelled").add_argument("--all", action="store_true", help="every task, the closed ones too")
+        listing = self.verb(verbs, "list", "every task here not closed, and how many are done or cancelled; --state, --oldest, --limit and --offset page through the tasks of one state, one line each with what it waits on")
+        listing.add_argument("--all", action="store_true", help="every task, the closed ones too")
+        listing.add_argument("--state", choices=[state.value for state in TaskState], help="only the tasks in this state, newest first, paged by --limit and --offset")
+        listing.add_argument("--oldest", action="store_true", help="with --state: the oldest first")
+        listing.add_argument("--limit", type=int, default=LIST_ROWS, help="with --state: how many tasks to print")
+        listing.add_argument("--offset", type=int, default=0, help="with --state: how many tasks to skip first")
         self.verb(verbs, "next", "the next tasks to hand out, as the task assigner in force chooses them: for the orchestrator the next tasks to give workers, plan by plan in turn; it starts none").add_argument("--quantity", type=int, default=1, help="how many tasks to name, the assigner choosing each in turn")
 
     def create(self, args: Namespace, caller: Caller) -> int:
@@ -317,6 +323,8 @@ state: {task.state}
         return 0
 
     def list(self, args: Namespace, caller: Caller) -> int:
+        if args.state:
+            return self.list_state(TaskState(args.state), args)
         if args.all:
             print(self.task_lines(self.tasks.scoped()))
             return 0
@@ -326,6 +334,15 @@ state: {task.state}
             print(f"and {unshown} more open: journal task list --all")
         if closed:
             print(f"and {closed} done or cancelled: journal task list --all")
+        return 0
+
+    def list_state(self, state: TaskState, args: Namespace) -> int:
+        if args.limit < 1 or args.offset < 0:
+            raise Rejection("--limit is at least 1 and --offset at least 0")
+        total = self.tasks.state_count(state)
+        print(self.task_lines(self.tasks.state_page(state, args.oldest, args.limit, args.offset)))
+        end = min(args.offset + args.limit, total)
+        print(f"{state.value} tasks {min(args.offset + 1, end)}-{end} of {total}" + (f": next page --offset {end}" if end < total else ""))
         return 0
 
     def wait_line(self, task: Task) -> str:
