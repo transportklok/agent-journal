@@ -50,6 +50,25 @@ class Workspace:
         assert carry.taken_in(self.checkout, tip) == "", "the worker's rebased tip moves the carry ref forward"
         self.waiting.append((name, git(self.checkout, "diff", "--binary", before, tip) + "\n"))
 
+    def carried(self, carry: CarryBranch, text: str) -> str:
+        """A worker's commit that sets README.md to text, taken into the carry ref; its sha."""
+        git(self.checkout, "checkout", "-q", "-B", "worker/readme", carry.ref(self.checkout))
+        (self.checkout / "README.md").write_text(text)
+        git(self.checkout, "commit", "-qam", f"README says {text.strip()}")
+        tip = git(self.checkout, "rev-parse", "HEAD")
+        git(self.checkout, "checkout", "-q", "main")
+        assert carry.taken_in(self.checkout, tip) == ""
+        return tip
+
+    def origin_committed(self, text: str) -> str:
+        """A commit on origin's main that sets README.md to text; its sha."""
+        git(self.host, "fetch", "-q", "origin")
+        git(self.host, "checkout", "-q", "-B", "main", "origin/main")
+        (self.host / "README.md").write_text(text)
+        git(self.host, "commit", "-qam", f"Task: README says {text.strip()}")
+        git(self.host, "push", "-q", "origin", "main")
+        return git(self.host, "rev-parse", "HEAD")
+
     def pull_request_merged(self) -> None:
         """The oldest waiting pull request, its patch on a branch from origin's main, merged into main by merge commit."""
         name, patch = self.waiting.pop(0)
@@ -125,3 +144,40 @@ def test_with_carry_merges_off_the_work_merges_into_the_checkouts_head(connectio
     carry = CarryBranch(SettingRows(connection, bus, scope, TimeSource()))
 
     assert carry.target(tmp_path) == "HEAD"
+
+
+def test_a_new_carry_ref_starts_at_origins_branch_not_the_checkouts_head(tmp_path, carry):
+    workspace = Workspace(tmp_path)
+    (workspace.checkout / "local.txt").write_text("local\n")
+    git(workspace.checkout, "add", "local.txt")
+    git(workspace.checkout, "commit", "-qm", "local only")
+
+    assert carry.refreshed(workspace.checkout) == ""
+
+    assert git(workspace.checkout, "rev-parse", carry.ref(workspace.checkout)) == git(workspace.checkout, "rev-parse", "origin/main")
+
+
+def test_a_diverged_carry_ref_whose_patches_are_all_on_origin_moves_to_origins_tip_and_its_old_tip_is_saved(tmp_path, carry):
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    old = workspace.carried(carry, "shipped\n")
+    workspace.origin_committed("shipped\n")
+    tip = workspace.origin_committed("moved on\n")
+
+    assert carry.refreshed(workspace.checkout) == "", "a carry ref whose content origin holds is no reason to refuse"
+
+    assert git(workspace.checkout, "rev-parse", carry.ref(workspace.checkout)) == tip, "the carry ref moved to origin's tip"
+    assert git(workspace.checkout, "rev-parse", f"refs/journal/saved/carry/main/{old}") == old, "its old tip is kept under the saved refs"
+
+
+def test_a_diverged_carry_ref_with_unshipped_commits_is_refused_and_the_worker_rebases_onto_origin(tmp_path, carry):
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    unshipped = workspace.carried(carry, "only on the carry ref\n")
+    tip = workspace.origin_committed("only on origin\n")
+
+    refused = carry.refreshed(workspace.checkout)
+
+    assert unshipped in refused and "README says only on the carry ref" in refused, "the refusal names the commit origin lacks"
+    assert git(workspace.checkout, "rev-parse", carry.ref(workspace.checkout)) == unshipped, "the carry ref is left where it was"
+    assert git(workspace.checkout, "rev-parse", carry.origin(workspace.checkout)) == tip, "the refused worker rebases onto origin's tip, which holds origin's line"
