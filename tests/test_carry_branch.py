@@ -197,3 +197,38 @@ def test_a_diverged_carry_ref_whose_work_origin_took_in_by_squash_merge_moves_to
 
     assert git(workspace.checkout, "rev-parse", carry.ref(workspace.checkout)) == tip, "the carry ref moved to origin's tip"
     assert git(workspace.checkout, "rev-parse", f"refs/journal/saved/carry/main/{old}") == old, "its old tip is kept under the saved refs"
+
+
+def test_a_diverged_carry_ref_whose_tasks_origin_names_moves_though_origin_redid_the_work(tmp_path, carry):
+    """8 Dec: tasks 4310 and 7567 reached origin redone, so their files differed from the carry ref's and it stayed stuck."""
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    git(workspace.checkout, "checkout", "-q", "-B", "worker/readme", carry.ref(workspace.checkout))
+    (workspace.checkout / "README.md").write_text("first try\n")
+    git(workspace.checkout, "commit", "-qam", "Task 4310: README says first try")
+    old = git(workspace.checkout, "rev-parse", "HEAD")
+    git(workspace.checkout, "checkout", "-q", "main")
+    assert carry.taken_in(workspace.checkout, old) == ""
+    git(workspace.host, "fetch", "-q", "origin")
+    git(workspace.host, "checkout", "-q", "-B", "main", "origin/main")
+    (workspace.host / "README.md").write_text("redone\n")
+    git(workspace.host, "commit", "-qam", "Task 4310: README says it, redone")
+    git(workspace.host, "push", "-q", "origin", "main")
+    tip = workspace.origin_committed("moved on\n")
+
+    assert carry.refreshed(workspace.checkout) == "", "work whose task origin names is no reason to refuse"
+    assert git(workspace.checkout, "rev-parse", carry.ref(workspace.checkout)) == tip
+
+
+def test_a_carry_commit_without_a_task_origin_names_still_refuses(tmp_path, carry):
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    git(workspace.checkout, "checkout", "-q", "-B", "worker/readme", carry.ref(workspace.checkout))
+    (workspace.checkout / "README.md").write_text("never shipped\n")
+    git(workspace.checkout, "commit", "-qam", "Task 9999: README says never shipped")
+    unshipped = git(workspace.checkout, "rev-parse", "HEAD")
+    git(workspace.checkout, "checkout", "-q", "main")
+    assert carry.taken_in(workspace.checkout, unshipped) == ""
+    workspace.origin_committed("Task 4310 elsewhere\n")
+
+    assert unshipped in carry.refreshed(workspace.checkout), "a task origin never names keeps the carry ref"
