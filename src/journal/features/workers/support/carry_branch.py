@@ -71,12 +71,32 @@ class CarryBranch:
     def diverged(self, checkout: Path, ref: str, remote: str) -> str:
         """Move a carry ref that cannot merge origin's branch to origin's tip when origin holds every carry-only patch, its old tip kept under the saved refs; else name the carry-only commits origin lacks."""
         unshipped = [line[2:] for line in self.git("cherry", "-v", remote, ref, cwd=checkout).stdout.splitlines() if line.startswith("+ ")]
-        if unshipped:
+        if unshipped and not self.landed(checkout, ref, remote):
             return f"{ref}, which cannot take in {remote} and holds commits origin lacks: {'; '.join(unshipped)}; the worker is rebased onto {remote}"
         tip = self.git("rev-parse", ref, cwd=checkout).stdout.strip()
         self.moved(checkout, f"{SAVED_REF}/{ref.removeprefix(CARRY_REF + '/')}/{tip}", tip, f"keep {ref} before it moves to {remote}")
         moved = self.git("update-ref", "--create-reflog", "-m", f"move to {remote}, which holds every carry-only patch", ref, remote, tip, cwd=checkout)
         return "" if moved.returncode == 0 else f"{ref}, which moved while it was being moved to {remote}"
+
+    def landed(self, checkout: Path, ref: str, remote: str) -> bool:
+        """Whether origin's line once held every file the carry-only commits touched exactly as the carry ref holds it: their work
+        landed on origin, though not as the same commits. A squash merge of the delivered pull request is one commit that git cherry
+        never matches; on 8 Dec the carry ref stayed 22 commits apart from origin after their pull requests were squash-merged, and
+        every worker's clock-out clashed with it."""
+        base = self.git("merge-base", ref, remote, cwd=checkout).stdout.strip()
+        if not base:
+            return False
+        touched = self.git("diff", "--name-only", "--no-renames", base, ref, cwd=checkout).stdout.splitlines()
+        return bool(touched) and all(self.held_on_origin(checkout, ref, remote, base, path) for path in touched)
+
+    def held_on_origin(self, checkout: Path, ref: str, remote: str, base: str, path: str) -> bool:
+        wanted = self.blob(checkout, ref, path)
+        changes = self.git("rev-list", f"{base}..{remote}", "--", path, cwd=checkout).stdout.split()
+        return any(self.blob(checkout, commit, path) == wanted for commit in changes)
+
+    def blob(self, checkout: Path, commit: str, path: str) -> str:
+        found = self.git("rev-parse", "-q", "--verify", f"{commit}:{path}", cwd=checkout)
+        return found.stdout.strip() if found.returncode == 0 else "absent"
 
     def taken_in(self, checkout: Path, tip: str) -> str:
         """Move the carry ref forward to a worker's rebased tip, or say why it could not."""

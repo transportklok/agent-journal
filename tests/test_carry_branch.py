@@ -181,3 +181,19 @@ def test_a_diverged_carry_ref_with_unshipped_commits_is_refused_and_the_worker_r
     assert unshipped in refused and "README says only on the carry ref" in refused, "the refusal names the commit origin lacks"
     assert git(workspace.checkout, "rev-parse", carry.ref(workspace.checkout)) == unshipped, "the carry ref is left where it was"
     assert git(workspace.checkout, "rev-parse", carry.origin(workspace.checkout)) == tip, "the refused worker rebases onto origin's tip, which holds origin's line"
+
+
+def test_a_diverged_carry_ref_whose_work_origin_took_in_by_squash_merge_moves_to_origins_tip(tmp_path, carry):
+    """8 Dec: the carry ref's commits were delivered and squash-merged, git cherry matched none of them, and every worker's
+    clock-out clashed with the carry ref for hours."""
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    workspace.carried(carry, "one\n")
+    old = workspace.carried(carry, "two\n")
+    workspace.origin_committed("two\n")
+    tip = workspace.origin_committed("three\n")
+
+    assert carry.refreshed(workspace.checkout) == "", "work origin holds, squashed into one commit, is no reason to refuse"
+
+    assert git(workspace.checkout, "rev-parse", carry.ref(workspace.checkout)) == tip, "the carry ref moved to origin's tip"
+    assert git(workspace.checkout, "rev-parse", f"refs/journal/saved/carry/main/{old}") == old, "its old tip is kept under the saved refs"
