@@ -5,6 +5,7 @@ from journal.features.workers.workers_options import WorkersOptions
 from journal.repositories.setting_rows import SettingRows
 
 CARRY_REF = "refs/journal/carry"
+SAVED_REF = "refs/journal/saved/carry"
 REMOTE = "origin"
 GIT_TIMEOUT_SECONDS = 30
 FETCH_TIMEOUT_SECONDS = 120
@@ -26,23 +27,29 @@ class CarryBranch:
     def ref(self, checkout: Path) -> str:
         return f"{CARRY_REF}/{self.git('rev-parse', '--abbrev-ref', 'HEAD', cwd=checkout).stdout.strip()}"
 
-    def refreshed(self, checkout: Path) -> None:
-        """Fast-forward the checkout's branch to origin's, and bring the carry ref up to what origin's branch merged."""
+    def refreshed(self, checkout: Path) -> str:
+        """Fast-forward the checkout's branch to origin's and bring the carry ref up to what origin's branch merged, or name the carry-only commits that keep it from origin."""
         if not self.is_on():
-            return
+            return ""
         ref, remote = self.ref(checkout), self.remote(checkout)
         if not self.is_commit(checkout, ref):
-            self.moved(checkout, ref, "HEAD", "start the carry branch at the checkout's branch")
+            self.moved(checkout, ref, remote or "HEAD", f"start the carry branch at {remote or 'HEAD'}")
         if not remote:
-            return
+            return ""
         if self.is_ancestor(checkout, "HEAD", remote):
             self.git("merge", "--ff-only", "-q", remote, cwd=checkout)
         if self.is_ancestor(checkout, remote, ref):
-            return
+            return ""
         if self.is_ancestor(checkout, ref, remote):
             self.moved(checkout, ref, remote, f"fast-forward to {remote}")
-            return
-        self.origin_merged(checkout, ref, remote)
+            return ""
+        if self.origin_merged(checkout, ref, remote):
+            return ""
+        return self.diverged(checkout, ref, remote)
+
+    def origin(self, checkout: Path) -> str:
+        """origin's copy of the checkout's branch as last fetched."""
+        return f"refs/remotes/{REMOTE}/{self.git('rev-parse', '--abbrev-ref', 'HEAD', cwd=checkout).stdout.strip()}"
 
     def remote(self, checkout: Path) -> str:
         """origin's copy of the checkout's branch, fetched now, or empty when the checkout has no origin or it lacks the branch."""
@@ -50,17 +57,26 @@ class CarryBranch:
         if self.git("remote", "get-url", REMOTE, cwd=checkout).returncode != 0:
             return ""
         subprocess.run(["git", "fetch", "-q", REMOTE, branch], cwd=checkout, capture_output=True, text=True, timeout=FETCH_TIMEOUT_SECONDS)
-        remote = f"refs/remotes/{REMOTE}/{branch}"
+        remote = self.origin(checkout)
         return remote if self.is_commit(checkout, remote) else ""
 
-    def origin_merged(self, checkout: Path, ref: str, remote: str) -> None:
+    def origin_merged(self, checkout: Path, ref: str, remote: str) -> bool:
         """Merge origin's branch into the carry ref without a worktree; a conflict leaves the carry ref where it was."""
         tree = self.git("merge-tree", "--write-tree", ref, remote, cwd=checkout)
         if tree.returncode != 0:
-            return
+            return False
         commit = self.git("commit-tree", tree.stdout.split()[0], "-p", ref, "-p", remote, "-m", f"Take in what {remote} merged", cwd=checkout)
-        if commit.returncode == 0:
-            self.moved(checkout, ref, commit.stdout.strip(), f"take in {remote}")
+        return commit.returncode == 0 and self.moved(checkout, ref, commit.stdout.strip(), f"take in {remote}").returncode == 0
+
+    def diverged(self, checkout: Path, ref: str, remote: str) -> str:
+        """Move a carry ref that cannot merge origin's branch to origin's tip when origin holds every carry-only patch, its old tip kept under the saved refs; else name the carry-only commits origin lacks."""
+        unshipped = [line[2:] for line in self.git("cherry", "-v", remote, ref, cwd=checkout).stdout.splitlines() if line.startswith("+ ")]
+        if unshipped:
+            return f"{ref}, which cannot take in {remote} and holds commits origin lacks: {'; '.join(unshipped)}; the worker is rebased onto {remote}"
+        tip = self.git("rev-parse", ref, cwd=checkout).stdout.strip()
+        self.moved(checkout, f"{SAVED_REF}/{ref.removeprefix(CARRY_REF + '/')}/{tip}", tip, f"keep {ref} before it moves to {remote}")
+        moved = self.git("update-ref", "--create-reflog", "-m", f"move to {remote}, which holds every carry-only patch", ref, remote, tip, cwd=checkout)
+        return "" if moved.returncode == 0 else f"{ref}, which moved while it was being moved to {remote}"
 
     def taken_in(self, checkout: Path, tip: str) -> str:
         """Move the carry ref forward to a worker's rebased tip, or say why it could not."""

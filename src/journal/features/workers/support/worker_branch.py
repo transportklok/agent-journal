@@ -476,17 +476,18 @@ class WorkerBranch:
         autostash_clash = self.autostash_conflicts(repository) if repository.is_present and self.conflicts(repository.worktree) else ""
         if autostash_clash:
             return autostash_clash
-        self.carry.refreshed(repository.checkout)
-        head = self.git("rev-parse", self.into(repository), cwd=repository.checkout).stdout.strip()
+        refused = self.carry.refreshed(repository.checkout)
+        onto = self.carry.origin(repository.checkout) if refused else self.into(repository)
+        head = self.git("rev-parse", onto, cwd=repository.checkout).stdout.strip()
         if self.git("merge-base", "--is-ancestor", head, self.tip(repository, worker), cwd=repository.checkout).returncode == 0:
             self.base_recorded(repository, head)
-            return ""
+            return refused
         if not repository.is_present:
             return f"{repository.label()}, whose worktree is gone, so its commits cannot be rebased"
         clashing = self.rebase_conflicts(repository, self.git("rebase", "--autostash", *self.own_commits_onto(repository, head), cwd=repository.worktree))
         if not clashing:
             self.base_recorded(repository, head)
-        return clashing
+        return clashing or refused
 
     def base_recorded(self, repository: WorkerRepository, head: str) -> None:
         """Record head as the base the worker's branch now stands on."""
