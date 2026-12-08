@@ -5284,6 +5284,21 @@ def test_a_nested_repository_the_project_does_not_ignore_and_one_with_no_commit_
     assert proved_and_out(app, caller, "notes.md:1").code == 0, "and the outer worktree's clock-out is not blocked by either"
 
 
+def test_a_clashing_carry_ref_blocks_only_a_worker_with_commits_of_its_own_in_that_repository(app: App, monkeypatch):
+    """8 Dec: autoscaling's carry ref clashed with origin and 14 workers that had changed nothing in autoscaling were refused."""
+    from journal.features.workers.support.carry_branch import CarryBranch
+    workspace_made(app, ("platform", "mobile"))
+    worker, folder, _ = worktree_worker(app, monkeypatch, "the totals in platform and mobile")
+    monkeypatch.setattr(CarryBranch, "refreshed", lambda self, checkout: "refs/journal/carry/main, which cannot take in origin" if checkout.name == "mobile" else "")
+    monkeypatch.setattr(CarryBranch, "origin", lambda self, checkout: "HEAD")
+    committed(folder / "platform", "totals.php", "<?php // totals\n")
+    branch = app.container.get(WorkerBranch)
+    with app.container.get(Scope).environment(MAIN):
+        assert branch.rebased_onto_branch(worker_row(app)) == "", "mobile's clash is no reason to refuse a worker that changed nothing in mobile"
+        committed(folder / "mobile", "totals.php", "<?php // totals on the phone\n")
+        assert "cannot take in origin" in branch.rebased_onto_branch(worker_row(app)), "a worker with commits in mobile is still refused"
+
+
 def test_commits_in_the_project_and_two_inner_repositories_each_merge_into_their_own_branch(app: App, monkeypatch):
     from journal.repositories.tasks import Tasks
     root = workspace_made(app, ("platform", "mobile"))
