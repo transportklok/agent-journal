@@ -5328,6 +5328,15 @@ def test_a_worktree_whose_nested_repository_folders_are_clean_and_pushed_is_remo
     assert "removed" in outcome and not folder.exists(), f"a commit whose patch a remote branch carries is no reason to keep it: {outcome}"
 
 
+def test_an_empty_nested_repository_folder_an_uninitialised_submodule_is_no_work_to_lose(app: App, monkeypatch):
+    worker, folder = ended_worker_with_a_nested_mobile_folder(app, monkeypatch)
+    empty = folder / "event-sourcing"
+    empty.mkdir()
+    assert app.container.get(WorkerBranch).unsaved(empty, "event-sourcing") == []
+    (empty / "draft.php").write_text("<?php\n")
+    assert app.container.get(WorkerBranch).unsaved(empty, "event-sourcing") == ["event-sourcing/"], "a folder with files and no repository is still work"
+
+
 def test_a_worktree_with_an_uncommitted_file_in_a_nested_repository_folder_is_kept_and_names_it(app: App, monkeypatch):
     worker, folder = ended_worker_with_a_nested_mobile_folder(app, monkeypatch)
     (folder / "mobile" / "draft.php").write_text("<?php\n")
