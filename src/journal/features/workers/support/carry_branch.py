@@ -1,3 +1,4 @@
+import re
 import subprocess
 from pathlib import Path
 
@@ -5,6 +6,7 @@ from journal.features.workers.workers_options import WorkersOptions
 from journal.repositories.setting_rows import SettingRows
 
 CARRY_REF = "refs/journal/carry"
+TASK_SUBJECT = re.compile(r"Task (\d+):")
 SAVED_REF = "refs/journal/saved/carry"
 REMOTE = "origin"
 GIT_TIMEOUT_SECONDS = 30
@@ -87,7 +89,17 @@ class CarryBranch:
         if not base:
             return False
         touched = self.git("diff", "--name-only", "--no-renames", base, ref, cwd=checkout).stdout.splitlines()
-        return bool(touched) and all(self.held_on_origin(checkout, ref, remote, base, path) for path in touched)
+        origin_log = self.git("log", "--format=%s%n%b", f"{base}..{remote}", cwd=checkout).stdout.lower()
+        return bool(touched) and all(self.held_on_origin(checkout, ref, remote, base, path) or self.tasks_on_origin(checkout, ref, base, path, origin_log)
+                                     for path in touched)
+
+    def tasks_on_origin(self, checkout: Path, ref: str, base: str, path: str, origin_log: str) -> bool:
+        """Whether every carry-only commit that touched the file names its task ("Task 4310: ...") and origin's line names each
+        of those tasks too: the work was redone or reworked on its way to origin, so the file differs, but it landed. On 8 Dec tasks
+        4310 and 7567 reached origin that way and the carry ref stayed apart from origin for hours."""
+        subjects = self.git("log", "--format=%s", f"{base}..{ref}", "--", path, cwd=checkout).stdout.splitlines()
+        tasks = [TASK_SUBJECT.match(subject) for subject in subjects]
+        return bool(tasks) and all(task and re.search(rf"\btask {task.group(1)}\b", origin_log) for task in tasks)
 
     def held_on_origin(self, checkout: Path, ref: str, remote: str, base: str, path: str) -> bool:
         wanted = self.blob(checkout, ref, path)
