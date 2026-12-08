@@ -11,6 +11,7 @@ from journal.models.task import Task
 from journal.models.worker import Worker
 from journal.providers.providers import Providers
 from journal.providers.support.profile_type import ProfileType
+from journal.repositories.plans import Plans
 from journal.repositories.tasks import Tasks
 from journal.repositories.templates import Templates
 from journal.repositories.workers import Workers
@@ -29,10 +30,10 @@ NAMES = ("Mr. Brunel, builder of the next span", "Lady Lovelace, weaver of the n
 
 
 class WorkerDispatch:
-    """A worker sent on a task, the one way the agent's dispatch and the journal's own take: a worker profile, the model its profile and the allowed models give it, the testing brief, a worker the journal sends on a task shaped as another, and the send itself, its row saved, its workplace made, its task handed over and its process started; a workplace that cannot be made deletes the row and refuses."""
+    """A worker sent on a task, the one way the agent's dispatch and the journal's own take: a worker profile, the model its profile and the allowed models give it, the testing brief, a worker the journal sends on a task shaped as another and told the branch its plan names, and the send itself, its row saved, its workplace made, its task handed over and its process started; a workplace that cannot be made deletes the row and refuses."""
 
-    def __init__(self, workers: Workers, runner: WorkerRunner, tasks: Tasks, launch: WorkerLaunch, branch: WorkerBranch, profiles: ProfileFiles, providers: Providers, allowed: AllowedModels, templates: Templates, time_source: TimeSource) -> None:
-        self.time_source = time_source
+    def __init__(self, workers: Workers, runner: WorkerRunner, tasks: Tasks, plans: Plans, launch: WorkerLaunch, branch: WorkerBranch, profiles: ProfileFiles, providers: Providers, allowed: AllowedModels, templates: Templates, time_source: TimeSource) -> None:
+        self.time_source, self.plans = time_source, plans
         self.workers, self.runner, self.tasks, self.launch, self.branch = workers, runner, tasks, launch, branch
         self.profiles, self.providers, self.allowed, self.templates = profiles, providers, allowed, templates
 
@@ -55,8 +56,14 @@ class WorkerDispatch:
     def shaped(self, shape: Worker, task: Task, dispatcher: str | None) -> Worker:
         self.worker_profile(shape.profile)
         model, _ = self.allowed_model(shape.provider, shape.profile, self.model(shape.profile, shape.provider))
-        brief = "\n\n".join((task.brief, f"You change: {CHANGES}", f"How you test: {self.testing_brief()}"))
+        brief = "\n\n".join((task.brief, *self.plan_bases(task), f"You change: {CHANGES}", f"How you test: {self.testing_brief()}"))
         return Worker(name=NAMES[task.row_id % len(NAMES)], brief=brief, provider=shape.provider, model=model, profile=shape.profile, worktree=shape.worktree, library_links=shape.library_links, library_copies=shape.library_copies, dispatcher=dispatcher).contacted(self.time_source.seconds())
+
+    def plan_bases(self, task: Task) -> tuple[str, ...]:
+        """The sentences naming the branch its work is on that the task's plans carry, for a task whose own brief names none."""
+        if self.branch.base_sentences(task.brief):
+            return ()
+        return tuple(dict.fromkeys(sentence for plan in self.plans.containing(task) for sentence in self.branch.base_sentences(plan.brief)))
 
     def sent(self, worker: Worker, task: Task, actor: Actor, move: Callable[[Worker, float], Worker] = Worker.dispatched) -> Worker:
         try:

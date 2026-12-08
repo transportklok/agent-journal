@@ -38,6 +38,8 @@ REBUILD_SUBJECT = "Build the built files again on the project's branch"
 # that branch a checkout of it, which the worker's branch is cut from and its commits are merged into; a branch a brief only
 # tells about ("merged on release/0.5") is none
 BRIEF_BRANCH = re.compile(r"(?:\brepositories:[^.\n]*?\bon|\bbase(?:\s+branch)?:|\b(?:PRs?|pull\s+requests?)\s+into)\s+`?((?:feature|fix|hotfix|bugfix|release|stage|chore)/[\w.\-/]*[\w-])`?", re.IGNORECASE)
+# where one sentence of a brief or a plan's brief ends
+SENTENCE_END = re.compile(r"(?<=\.)\s+|\n+")
 BASES = "bases"
 # where Make Env keeps the feature contexts of a checkout, each recording the branch every repository was cut from
 FEATURE_CONTEXTS = Path(".environments") / "activations"
@@ -116,6 +118,10 @@ class WorkerBranch:
         own = [(entry.get("base_branch", ""), entry.get("base_commit", "")) for entry in entries if entry.get("path") == name]
         recorded = own or [(paired, "") for entry in entries for paired in self.paired_lines(entry.get("base_branch", ""), name)]
         return tuple(dict.fromkeys((branch, commit) for branch, commit in recorded if branch and branch != current))
+
+    def base_sentences(self, text: str) -> tuple[str, ...]:
+        """The sentences of a brief that name the branch its work is on, in the forms a worker's branch is cut from."""
+        return tuple(sentence.strip() for sentence in SENTENCE_END.split(text) if BRIEF_BRANCH.search(sentence))
 
     def brief_branches(self, brief: str, name: str) -> tuple[str, ...]:
         """The branches the brief names as its work's base, and the lines of the repository name paired with them."""

@@ -298,6 +298,11 @@ class StoryChecks:
         missing = [part for part in parts if part not in brief]
         assert not missing, f"worker {n}'s brief holds no {missing}: {brief}"
 
+    def expect_worker_brief_lacking(self, n: int, *parts: str) -> None:
+        brief = self.api_row("workers", n)["brief"]
+        held = [part for part in parts if part in brief]
+        assert not held, f"worker {n}'s brief holds {held}: {brief}"
+
     def expect_plan(self, n: int, **fields) -> None:
         self.expect_row("plans", n, fields)
 
