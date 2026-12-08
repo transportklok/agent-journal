@@ -1464,6 +1464,20 @@ def test_a_background_journal_command_streams_each_line_it_prints_before_it_ends
     assert rest[-2:] == ["held by the test", "__journal_exit 1"], rest
 
 
+def test_a_background_journal_command_that_fails_answers_with_its_own_fault_not_an_index_error(server, monkeypatch):
+    import subprocess
+    from journal.features.workers.support.worker_actions import WorkerActions
+    def task_holdings(actions, number, task):
+        raise subprocess.TimeoutExpired(["git", "fetch"], 120)
+    monkeypatch.setattr(WorkerActions, "task_holdings", task_holdings)
+    environment = b"\0".join([b"CLAUDECODE=1", b"CLAUDE_CODE_SESSION_ID=abc", b"JOURNAL_ENV=main"])
+    words = b"".join(word + b"\0" for word in (b"worker", b"send", b"3", b"the next job"))
+    request = HttpRequest(f"http://127.0.0.1:{server.port}/cli/run", data=environment + b"\0\0" + words, method="POST", headers={"Content-Type": "application/octet-stream", "X-Journal-Env": "main"})
+    with urlopen(request, timeout=10) as reply:
+        answer = reply.read().decode()
+    assert "the journal failed while answering: TimeoutExpired:" in answer and "IndexError" not in answer, answer
+
+
 def test_a_part_that_changed_files_rolls_through_each_file_with_its_counts_adding_up():
     """Each changed file gets an editing item with the lines so far, half a second each or less so ten fit 2.5 seconds, the last a second more."""
     from journal.http.agents.bar_row import BarRow

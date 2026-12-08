@@ -63,19 +63,25 @@ class CliController:
     def streamed(self, variables: CallerVariables, argv: list[str], request: Request) -> Iterator[bytes]:
         lines: queue.Queue = queue.Queue()
         outcomes: list[Outcome] = []
+        faults: list[Exception] = []
         caller, context = self.caller(variables, argv, request), contextvars.copy_context()
-        threading.Thread(target=context.run, args=(self.performed, argv, caller, lines, outcomes), name="cli-stream", daemon=True).start()
+        threading.Thread(target=context.run, args=(self.performed, argv, caller, lines, outcomes, faults), name="cli-stream", daemon=True).start()
         streamed_text = ""
         while (text := lines.get()) is not None:
             streamed_text += text
             yield text.encode()
+        if faults:
+            raise faults[0]
         outcome = outcomes[0]
         remainder = outcome.text[len(streamed_text):] + outcome.error
         yield self.ending(remainder or ("\n" if streamed_text and not streamed_text.endswith("\n") else ""), outcome.code)
 
-    def performed(self, argv: list[str], caller: Caller, lines: queue.Queue, outcomes: list[Outcome]) -> None:
+    def performed(self, argv: list[str], caller: Caller, lines: queue.Queue, outcomes: list[Outcome], faults: list[Exception]) -> None:
+        """Run the command on its own thread; a fault it raises goes back to the request's thread, which raises it there."""
         try:
             outcomes.append(self.console.run_streamed(argv, caller, lines))
+        except Exception as fault:
+            faults.append(fault)
         finally:
             lines.put(None)
 
