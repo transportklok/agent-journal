@@ -263,7 +263,9 @@ class WorkerBranch:
         return [entry for name in self.inner_folders() if name not in own and (folder / name).exists() for entry in self.unsaved(folder / name, name)]
 
     def unsaved(self, folder: Path, name: str) -> list[str]:
-        """The uncommitted and untracked files of the repository at the folder and its commits on no remote branch; the folder itself when git cannot read it as a repository."""
+        """The uncommitted and untracked files of the repository at the folder and its commits on no remote branch; the folder itself when git cannot read it as a repository; nothing for an empty folder, an uninitialised submodule."""
+        if folder.is_dir() and not (folder / ".git").exists() and not any(folder.iterdir()):
+            return []
         if not (folder / ".git").exists() or self.git("rev-parse", "--verify", "-q", "HEAD", cwd=folder).returncode != 0:
             return [f"{name}/"]
         return [f"{name}/{file}" for file in self.status_files(folder)] + [f"{name} commit {commit[:9]}" for commit in self.unpushed(folder)]
