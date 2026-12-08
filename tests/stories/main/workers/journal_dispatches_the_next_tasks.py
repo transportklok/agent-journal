@@ -10,6 +10,7 @@ from journal.support.agent_role import AgentRole
 from tests.stories.builder.story_marks import setting, story
 from tests.stories.fixtures.main.briefed_task import BriefedTask
 from tests.stories.fixtures.main.orchestrator_open_task import OrchestratorOpenTask
+from tests.stories.fixtures.main.orchestrator_plan_naming_its_branch import PLAN_BASE, OrchestratorPlanNamingItsBranch
 from tests.stories.fixtures.main.orchestrator_two_phase_plan import OrchestratorTwoPhasePlan
 from tests.stories.fixtures.main.orchestrator_worker import OrchestratorWorker
 from tests.stories.fixtures.main.orchestrator_worker_delivered import OrchestratorWorkerDelivered
@@ -195,3 +196,25 @@ def test_a_plan_handed_to_one_worker_still_gets_another_worker_for_its_other_tas
     story.expect_task(story.tasks.second_phase, delegated=True)
     assert story.newest("workers") == plan_worker + 1, "the later phase's task stays in the plan worker's queue: one extra worker only"
     story.expect_stack(story.agents.subject, Orchestrating, ExternalWait)
+
+
+@story(OrchestratorPlanNamingItsBranch, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+@setting(WorkersOptions.AUTO_DISPATCH, True)
+def test_the_journal_tells_a_worker_on_a_plan_task_the_branch_its_plan_names_so_its_worktree_is_cut_from_it(story):
+    story.journal_dispatches_the_next_tasks()
+    story.expect_task(story.tasks.first_phase, delegated=True)
+    story.expect_worker_brief_holding(story.newest("workers"), PLAN_BASE)
+    story.expect_worker_brief_lacking(story.newest("workers"), "Payroll for every country")
+    story.expect_task(story.tasks.second_phase, delegated=False)
+    story.expect_stack(story.agents.subject, Orchestrating, OrchestratingPlan)
+
+
+@story(OrchestratorPlanNamingItsBranch, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+@setting(WorkersOptions.AUTO_DISPATCH, True)
+def test_a_plan_task_whose_own_brief_names_its_branch_keeps_that_branch_and_is_not_told_the_plans(story):
+    story.agent_runs(story.agents.subject, f"task edit {story.tasks.first_phase} --brief 'The grid. Base: feature/grid-v3.'")
+    story.journal_dispatches_the_next_tasks()
+    story.expect_worker_brief_holding(story.newest("workers"), "Base: feature/grid-v3.")
+    story.expect_worker_brief_lacking(story.newest("workers"), PLAN_BASE)
+    story.expect_task(story.tasks.second_phase, delegated=False)
+    story.expect_stack(story.agents.subject, Orchestrating, OrchestratingPlan)
