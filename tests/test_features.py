@@ -7974,6 +7974,18 @@ def test_a_brief_branch_only_origin_holds_is_fetched_and_checked_out_and_a_repos
     assert (folder / "mobile" / "app.php").is_file() and git_run(root / "mobile", "rev-parse", "--verify", "-q", "refs/heads/feature/payroll-v2").returncode != 0, "mobile, without the branch, is cut from its own checkout"
 
 
+def test_a_worker_whose_brief_names_some_repositories_also_gets_the_repository_its_skill_links_point_into(app: App, monkeypatch):
+    root = workspace_made(app, ("platform", "mobile", "agentic-organization"))
+    committed(root / "agentic-organization", "skills/v2/SKILL.md", "# v2\n")
+    (root / ".claude" / "skills").mkdir(parents=True, exist_ok=True)
+    (root / ".claude" / "skills" / "v2").symlink_to("../../agentic-organization/skills/v2")
+    git_run(root, "add", ".claude/skills/v2")
+    git_run(root, "commit", "-qm", "the skill link")
+    _, folder, _ = worktree_worker(app, monkeypatch, "Repositories: platform, on feature/payroll-v2.")
+    assert (folder / ".claude" / "skills" / "v2" / "SKILL.md").is_file(), "the skill link resolves inside the worktree"
+    assert not (folder / "mobile").exists(), "a repository neither named nor linked stays out"
+
+
 def test_a_branch_a_brief_only_mentions_is_no_base(app: App, monkeypatch):
     root = workspace_made(app, ("platform",))
     git_run(root / "platform", "checkout", "-qb", "feature/payroll-v2")
