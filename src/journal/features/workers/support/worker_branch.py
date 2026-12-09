@@ -207,11 +207,19 @@ class WorkerBranch:
         return path
 
     def brief_folders(self, brief: str) -> tuple[str, ...]:
-        """The inner repositories the brief names, and those whose line is paired with a base it names, so a worker on a line tests against the line that goes with it."""
+        """The inner repositories the brief names, those whose line is paired with a base it names, and those the project's skill links point into, so a worker's skills never dangle."""
         folders = self.inner_folders()
         named = tuple(name for name in folders if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", brief, re.IGNORECASE))
-        paired = tuple(name for name in folders if name not in named and any(self.paired_lines(branch, name) for branch in BRIEF_BRANCH.findall(brief))) if named else ()
-        return (*named, *paired)
+        if not named:
+            return ()
+        paired = tuple(name for name in folders if name not in named and any(self.paired_lines(branch, name) for branch in BRIEF_BRANCH.findall(brief)))
+        return tuple(dict.fromkeys((*named, *paired, *self.skill_folders(folders))))
+
+    def skill_folders(self, folders: tuple[str, ...]) -> tuple[str, ...]:
+        """The inner repositories the project's skill links resolve into."""
+        root = self.config.root.resolve()
+        targets = ((root / path).resolve() for path in Worktree(self.config.root, "").skills())
+        return tuple(dict.fromkeys(target.relative_to(root).parts[0] for target in targets if target.is_relative_to(root) and target.relative_to(root).parts[0] in folders))
 
     def repositories(self, worker: Worker) -> list[WorkerRepository]:
         folder = self.folder(worker)
