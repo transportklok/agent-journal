@@ -25,8 +25,17 @@ class ReviewQueue:
         self.brief, self.dispatch, self.steps = brief, dispatch, steps
 
     def assigned(self, environment_id: int) -> None:
+        self.taskless_returned()
         for worker, reviewer in zip(self.workers.queued_reviews(), self.free_reviewers(environment_id)):
             self.assign_review(worker, reviewer)
+
+    def taskless_returned(self) -> None:
+        """Hand back to the agent each waiting review whose worker no longer holds a task, naming the task it worked last: on 9 Dec
+        one such review at the head of the queue failed every hand-out, and seven reviews waited beside seven idle reviewers."""
+        for worker in self.workers.queued_reviews():
+            if not self.tasks.holder_task_ids(Ref.build(worker)):
+                worked = self.tasks.worked_tasks([worker]).get(worker.id, [])
+                self.workers.save(worker.review_failed(self.time_source.seconds(), worked[-1].id if worked else 0), Actor.system())
 
     def free_reviewers(self, environment_id: int) -> list[Reviewer]:
         waiting = len(self.workers.queued_reviews())
