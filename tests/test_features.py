@@ -7933,7 +7933,9 @@ def base_behind_origin(app: App, hand_in: str) -> tuple[Path, Path, str]:
     git_run(root / "platform", "worktree", "add", "-q", str(base), "feature/payroll-v2")
     committed(base, "totals.php", hand_in)
     git_run(app.config.root.parent, "clone", "-q", "-b", "feature/payroll-v2", str(origin), str(host))
-    committed(host, "totals.php", "<?php\n// totals\n")
+    (host / "totals.php").write_text("<?php\n// totals\n")
+    git_run(host, "add", "totals.php")
+    git_run(host, "-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-qm", "Payroll totals (#5)")
     tip = committed(host, "newest.php", "<?php\n// origin moved on\n")
     git_run(host, "push", "-q", "origin", "feature/payroll-v2")
     return base, host, tip

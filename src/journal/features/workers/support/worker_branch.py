@@ -155,8 +155,8 @@ class WorkerBranch:
         elif not self.carry.unshipped(base, "HEAD", commit):
             tip = self.git("rev-parse", "HEAD", cwd=base).stdout.strip()
             branch = self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=base).stdout.strip()
-            self.carry.moved(base, f"{SAVED_BASES_REF}/{branch}/{tip}", tip, f"keep {branch} before it moves to {commit}")
-            self.git("reset", "--keep", "-q", commit, cwd=base)
+            if self.git("update-ref", f"{SAVED_BASES_REF}/{branch}/{tip}", tip, cwd=base).returncode == 0:
+                self.git("reset", "--keep", "-q", commit, cwd=base)
 
     def worktree_tips(self, worktree: Path) -> tuple[str, ...]:
         """What the worker's worktree holds, which the worker may have moved off the journal's branch: on 19 Nov workers cut
