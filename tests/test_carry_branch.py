@@ -250,3 +250,55 @@ def test_a_carry_commit_without_a_task_origin_names_still_refuses(tmp_path, carr
     workspace.origin_committed("Task 4310 elsewhere\n")
 
     assert unshipped in carry.refreshed(workspace.checkout), "a task origin never names keeps the carry ref"
+
+
+def test_a_diverged_carry_ref_whose_only_carry_commit_is_settled_moves_to_origins_tip_and_keeps_the_reason(tmp_path, carry):
+    """Task 8077 (9 Dec): two carry commits of task 7786 undid #564's lane case, origin never named the task, and every merge clashed."""
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    superseded = workspace.carried(carry, "superseded\n")
+    tip = workspace.origin_committed("origin's own case\n")
+    assert superseded in carry.refreshed(workspace.checkout), "before it is settled the commit keeps the carry ref"
+
+    assert carry.settle(workspace.checkout, superseded[:10], "superseded by #564") == ""
+
+    assert carry.refreshed(workspace.checkout) == "", "a settled commit is no reason to refuse"
+    assert git(workspace.checkout, "rev-parse", carry.ref(workspace.checkout)) == tip, "the carry ref moved to origin's tip"
+    assert git(workspace.checkout, "notes", "--ref=refs/notes/journal/settled", "show", superseded) == "superseded by #564", "the reason is kept"
+
+
+def test_a_settled_commit_the_carry_ref_could_take_in_is_dropped_rather_than_kept(tmp_path, carry):
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    git(workspace.checkout, "checkout", "-q", "-B", "worker/other", carry.ref(workspace.checkout))
+    (workspace.checkout / "other.txt").write_text("never ships\n")
+    git(workspace.checkout, "add", "other.txt")
+    git(workspace.checkout, "commit", "-qm", "Task 7786: never ships")
+    superseded = git(workspace.checkout, "rev-parse", "HEAD")
+    git(workspace.checkout, "checkout", "-q", "main")
+    assert carry.taken_in(workspace.checkout, superseded) == ""
+    tip = workspace.origin_committed("moved on\n")
+    carry.settle(workspace.checkout, superseded, "superseded by #564")
+
+    assert carry.refreshed(workspace.checkout) == ""
+
+    assert git(workspace.checkout, "rev-parse", carry.ref(workspace.checkout)) == tip, "origin is not merged over a settled commit, which would keep it"
+
+
+def test_a_settled_commit_beside_an_unshipped_one_still_refuses_and_names_only_the_unshipped(tmp_path, carry):
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    superseded = workspace.carried(carry, "superseded\n")
+    unshipped = workspace.carried(carry, "never shipped\n")
+    workspace.origin_committed("origin's own\n")
+    carry.settle(workspace.checkout, superseded, "superseded by #564")
+
+    refused = carry.refreshed(workspace.checkout)
+
+    assert unshipped in refused and superseded not in refused, "only the commit that is not settled keeps the carry ref"
+
+
+def test_settling_what_is_no_commit_is_refused(tmp_path, carry):
+    workspace = Workspace(tmp_path)
+
+    assert "is no commit" in carry.settle(workspace.checkout, "0123456789abcdef", "superseded by #564")

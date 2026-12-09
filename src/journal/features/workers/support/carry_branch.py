@@ -8,6 +8,7 @@ from journal.repositories.setting_rows import SettingRows
 CARRY_REF = "refs/journal/carry"
 TASK_SUBJECT = re.compile(r"Task (\d+):")
 SAVED_REF = "refs/journal/saved/carry"
+SETTLED_NOTES = "refs/notes/journal/settled"
 REMOTE = "origin"
 GIT_TIMEOUT_SECONDS = 30
 FETCH_TIMEOUT_SECONDS = 120
@@ -45,9 +46,26 @@ class CarryBranch:
         if self.is_ancestor(checkout, ref, remote):
             self.moved(checkout, ref, remote, f"fast-forward to {remote}")
             return ""
+        if self.holds_settled(checkout, ref, remote) and not self.unshipped(checkout, ref, remote):
+            return self.diverged(checkout, ref, remote)
         if self.origin_merged(checkout, ref, remote):
             return ""
         return self.diverged(checkout, ref, remote)
+
+    def settle(self, checkout: Path, commit: str, reason: str) -> str:
+        """Record a carry-only commit as superseded, so it never keeps the carry ref from origin, with the reason kept as its note under the settled notes; or say why it could not."""
+        if not self.is_commit(checkout, commit):
+            return f"{commit} is no commit of {checkout}"
+        noted = self.git("notes", f"--ref={SETTLED_NOTES}", "add", "-f", "-m", reason, commit, cwd=checkout)
+        return "" if noted.returncode == 0 else (noted.stderr.strip().splitlines() or [f"git refused to settle {commit}"])[-1]
+
+    def holds_settled(self, checkout: Path, ref: str, remote: str) -> bool:
+        """Whether a commit of ref beyond remote is settled, so the carry ref moves to origin rather than take it in and keep it."""
+        return not self.settled_commits(checkout).isdisjoint(self.git("rev-list", f"{remote}..{ref}", cwd=checkout).stdout.split())
+
+    def settled_commits(self, checkout: Path) -> frozenset[str]:
+        """The full shas of the commits recorded as superseded."""
+        return frozenset(line.split()[1] for line in self.git("notes", f"--ref={SETTLED_NOTES}", "list", cwd=checkout).stdout.splitlines())
 
     def origin(self, checkout: Path) -> str:
         """origin's copy of the checkout's branch as last fetched."""
@@ -83,8 +101,9 @@ class CarryBranch:
         return "" if moved.returncode == 0 else f"{ref}, which moved while it was being moved to {remote}"
 
     def unshipped(self, checkout: Path, ref: str, remote: str) -> list[str]:
-        """The commits of ref beyond remote whose work origin lacks, each as its sha and subject; none when their work landed on origin."""
-        unshipped = [line[2:] for line in self.git("cherry", "-v", remote, ref, cwd=checkout).stdout.splitlines() if line.startswith("+ ")]
+        """The commits of ref beyond remote whose work origin lacks and that are not settled, each as its sha and subject; none when their work landed on origin."""
+        settled = self.settled_commits(checkout)
+        unshipped = [line[2:] for line in self.git("cherry", "-v", remote, ref, cwd=checkout).stdout.splitlines() if line.startswith("+ ") and line.split()[1] not in settled]
         return [] if not unshipped or self.landed(checkout, ref, remote) else unshipped
 
     def landed(self, checkout: Path, ref: str, remote: str) -> bool:
@@ -102,16 +121,17 @@ class CarryBranch:
         oldest = self.git("log", "--format=%ct", "--no-merges", f"{remote}..{ref}", cwd=checkout).stdout.split()
         since = f"--since={int(min(oldest)) - 86400}" if oldest else f"--since={0}"
         origin_log = self.git("log", "--format=%s%n%b", since, remote, cwd=checkout).stdout.lower()
-        return bool(touched) and all(self.held_on_origin(checkout, ref, remote, since, path) or self.tasks_on_origin(checkout, ref, base, path, origin_log)
+        settled = self.settled_commits(checkout)
+        return bool(touched) and all(self.held_on_origin(checkout, ref, remote, since, path) or self.tasks_on_origin(checkout, ref, base, path, origin_log, settled)
                                      for path in touched)
 
-    def tasks_on_origin(self, checkout: Path, ref: str, base: str, path: str, origin_log: str) -> bool:
-        """Whether every carry-only commit that touched the file names its task ("Task 4310: ...") and origin's line names each
-        of those tasks too: the work was redone or reworked on its way to origin, so the file differs, but it landed. On 8 Dec tasks
+    def tasks_on_origin(self, checkout: Path, ref: str, base: str, path: str, origin_log: str, settled: frozenset[str]) -> bool:
+        """Whether every carry-only commit that touched the file is settled, or names its task ("Task 4310: ...") and origin's line
+        names that task too: the work was redone or reworked on its way to origin, so the file differs, but it landed. On 8 Dec tasks
         4310 and 7567 reached origin that way and the carry ref stayed apart from origin for hours."""
-        subjects = self.git("log", "--format=%s", f"{base}..{ref}", "--", path, cwd=checkout).stdout.splitlines()
-        tasks = [TASK_SUBJECT.match(subject) for subject in subjects]
-        return bool(tasks) and all(task and re.search(rf"\btask {task.group(1)}\b", origin_log) for task in tasks)
+        commits = [line.split(" ", 1) for line in self.git("log", "--format=%H %s", f"{base}..{ref}", "--", path, cwd=checkout).stdout.splitlines()]
+        tasks = [TASK_SUBJECT.match(subject) for sha, subject in commits if sha not in settled]
+        return bool(commits) and all(task and re.search(rf"\btask {task.group(1)}\b", origin_log) for task in tasks)
 
     def held_on_origin(self, checkout: Path, ref: str, remote: str, since: str, path: str) -> bool:
         wanted = self.blob(checkout, ref, path)
