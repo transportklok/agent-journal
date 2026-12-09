@@ -3,7 +3,7 @@ from journal.features.reviewing.jobs.review_backlog import ReviewBacklog
 from journal.features.reviewing.reviewing_options import ReviewingOptions
 from journal.features.reviewing.support.reviewer_dispatch import ReviewerDispatch
 from journal.features.workers.states.orchestrating import Orchestrating
-from journal.features.workers.workers_options import ORCHESTRATOR_MODE
+from journal.features.workers.workers_options import ORCHESTRATOR_MODE, WorkersOptions
 from journal.models.reviewer_state import ReviewerState
 from journal.models.support.ref import Ref
 from journal.models.worker_state import WorkerState
@@ -57,12 +57,13 @@ def the_first_workers_task_is_taken_from_it_while_both_reviews_wait(story) -> No
 
 @story(OrchestratorTwoWorkers, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
 @setting(ReviewingOptions.REVIEWER, True)
+@setting(WorkersOptions.AUTO_DISPATCH, True)
 def test_a_waiting_review_whose_worker_holds_no_task_goes_back_to_the_agent_and_the_idle_reviewer_takes_the_next(story):
     """9 Dec: a review at the head of the queue whose worker held no task failed every hand-out with an IndexError, and seven
     reviews waited beside seven idle reviewers."""
+    story.agent_runs(story.agents.main, "reviewer list")
     the_first_workers_task_is_taken_from_it_while_both_reviews_wait(story)
     reviewer = story.app.container.get(ReviewerDispatch).added(story.app.container.get(Workers).find(story.agents.workers.first().number).environment_id).id
-    story.agent_runs(story.agents.main, "reviewer list")
     the_journal_ticks(story)
     story.expect_worker(story.agents.workers.first(), review_pending=False, review_queued_at=CLAIMED)
     story.expect_worker(story.agents.workers.second(), review_pending=True, review_queued_at=CLAIMED)
@@ -72,6 +73,7 @@ def test_a_waiting_review_whose_worker_holds_no_task_goes_back_to_the_agent_and_
 
 @story(OrchestratorTwoWorkers, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
 @setting(ReviewingOptions.REVIEWER, True)
+@setting(WorkersOptions.AUTO_DISPATCH, True)
 def test_reviewer_add_with_a_taskless_review_at_the_head_of_the_queue_answers_cleanly_and_the_reviewer_takes_the_next(story):
     the_first_workers_task_is_taken_from_it_while_both_reviews_wait(story)
     result = story.agent_runs(story.agents.main, "reviewer add")
