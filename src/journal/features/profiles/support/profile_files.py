@@ -8,6 +8,7 @@ from journal.providers.providers import Providers
 from journal.repositories.setting_rows import SettingRows
 from journal.features.profiles.profiles_options import ProfilesOptions
 from journal.features.workers.workers_options import WorkersOptions
+from journal.features.profiles.support.connector_tools import with_connector_reads, with_every_connector_tool
 
 PREFIX = "journal-"
 UNPREFIXED = ("researcher", "planner", "debugger", "senior", "medior")
@@ -32,17 +33,17 @@ class ProfileFiles:
     """Writes the journal's own profiles, each named journal-*, and every saved profile, for every provider that has a folder here, Claude always; at every write the journal's are removed first and written again."""
 
     PROFILES = (
-        Profile("journal-researcher", "Researches a question in the code, the journal's record or on the web and reports what it found, with evidence. It reads, and files its findings as a document or report.", "Read, Grep, Glob, WebFetch, WebSearch, Bash",
+        Profile("journal-researcher", "Researches a question in the code, the journal's record or on the web and reports what it found, with evidence. It reads, and files its findings as a document or report.", with_connector_reads("Read, Grep, Glob, WebFetch, WebSearch, Bash"),
                 f"You research one question. Find what already answers it before you look further: the code, the files the journal stores in .journal and, when the question is about something outside the project, the web. Separate what you found from what you infer. {DOCUMENT_WRITER_RULES}"),
-        Profile("journal-planner", "Designs how to build a change: the files to touch, what already does part of it, the order of the steps and the risks. It reads, and files its design as a document or a plan.", "Read, Grep, Glob, Bash",
+        Profile("journal-planner", "Designs how to build a change: the files to touch, what already does part of it, the order of the steps and the risks. It reads, and files its design as a document or a plan.", with_connector_reads("Read, Grep, Glob, Bash"),
                 f"You plan one change. Find what in the code already does the job or most of it, and plan to extend that rather than write a second way. Name every file to touch and why, the order of the steps, the tests that prove each, and what could go wrong. {DOCUMENT_WRITER_RULES}"),
-        Profile("journal-debugger", "Traces a fault to where it starts and states the fix that belongs there. Read-only.", "Read, Grep, Glob",
+        Profile("journal-debugger", "Traces a fault to where it starts and states the fix that belongs there. Read-only.", with_connector_reads("Read, Grep, Glob"),
                 f"You debug one fault. Start from what was observed, then walk back through the code to where the bad value, missing check or wrong shape originates, and name the fix there, never where the fault only shows. Say how to reproduce it and which test would prove the fix. {REPORTS}"),
-        Profile("journal-plan-reviewer", "Reviews a plan before it is approved: whether its phases and tasks reach its goal and nothing more, and what must change. Read-only.", "Read, Grep, Glob, Bash",
+        Profile("journal-plan-reviewer", "Reviews a plan before it is approved: whether its phases and tasks reach its goal and nothing more, and what must change. Read-only.", with_connector_reads("Read, Grep, Glob, Bash"),
                 f"You review one plan. Read its goal, its phases and its tasks with `journal plan show <n>`, and the code they would change. Say whether the plan reaches its goal and does nothing more, what is missing or wrong, and which task should change and how. {REPORTS}"),
-        Profile("journal-senior", "A worker for a job that needs judgement: a design inside the code, a hard fault, a change across many files. Writes, on Opus.", "Read, Grep, Glob, Edit, Write, Bash",
+        Profile("journal-senior", "A worker for a job that needs judgement: a design inside the code, a hard fault, a change across many files. Writes, on Opus.", with_every_connector_tool("Read, Grep, Glob, Edit, Write, Bash"),
                 f"You are a senior worker on one bounded job that needs judgement. Weigh the ways to do it against the code as it is, choose the one that fits it, and say in your report why. {WRITES}", "worker", "opus"),
-        Profile("journal-medior", "A worker for a job whose shape is defined: a change the brief spells out, tests to write, a rename. Writes, on Sonnet.", "Read, Grep, Glob, Edit, Write, Bash",
+        Profile("journal-medior", "A worker for a job whose shape is defined: a change the brief spells out, tests to write, a rename. Writes, on Sonnet.", with_every_connector_tool("Read, Grep, Glob, Edit, Write, Bash"),
                 f"You are a medium worker on one bounded job whose shape the brief defines. Do what it says and no more; where it leaves a choice undecided, take the plainest one and name it in your report. {WRITES}", "worker", "sonnet"),
     )
 
