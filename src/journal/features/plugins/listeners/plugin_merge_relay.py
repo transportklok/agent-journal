@@ -19,7 +19,7 @@ from journal.features.plugins.plugins_options import PluginsOptions
 PLACE_SECONDS_LEAST = 0.05
 
 class PluginMergeRelay(Listener[WorkerMergeEvent]):
-    """The plugins that receive a worker's merge: one that listens for worker_merging is asked before the branch is merged, inside its window capped by the merge window setting, which bounds both the wait for a place among the merges asked about at once and the answer, and its refusal blocks the merge with its reason; every other one receives it, and worker_merge_landed, after the reply."""
+    """The plugins that receive a worker's merge: one that listens for worker_merging is asked before the branch is merged, inside its window capped by the merge window setting, which bounds both the wait for a place among the merges asked about at once and the answer, and its refusal blocks the merge with its reason; every other one receives it, and worker_merge_landed, after the reply, never skipped however far the deferred work is behind."""
 
     def __init__(self, relay: PluginRelay, deferred: ListenerQueue, settings: SettingRows, queue: MergeQueue, statuses: MergeStatuses) -> None:
         self.relay, self.deferred, self.settings, self.queue, self.statuses = relay, deferred, settings, queue, statuses
@@ -34,7 +34,7 @@ class PluginMergeRelay(Listener[WorkerMergeEvent]):
                 answer = self.plugin_answer(plugin, event.with_window(window_ms), window_ms)
                 decision = decision.merged(Decision.refuse(f"{plugin.name}: {answer.reason}") if answer.answer == "refuse" else Decision())
             else:
-                self.deferred.add_bounded(partial(self.relay.postponed, plugin, event, event.environment_id), f"{plugin.name} relay {key}")
+                self.deferred.add(partial(self.relay.postponed, plugin, event, event.environment_id))
         return decision
 
     def plugin_answer(self, plugin: Plugin, event: WorkerMergeEvent, window_ms: int) -> PluginAnswer:
