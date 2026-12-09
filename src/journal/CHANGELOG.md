@@ -2,6 +2,10 @@
 
 What each release of agent-journal version 4 brought, newest first.
 
+## 4.69.20
+
+- `journal carry settle <commit> --reason "<why>"` records a carry-only commit as superseded, its reason kept as a git note under refs/notes/journal/settled. A settled commit never keeps the carry ref from origin: the ref moves to origin's tip without it instead of taking origin in over it. Before, a carry commit whose task origin never named clashed with every worker's merge until it was removed by hand.
+
 ## 4.69.19
 
 - A secret's field names are never masked. Before, another secret whose value was the same word rewrote the field name on save, so `journal secret run <n> --stdin '{password}'` failed with 'has no field password'; the rewritten names are restored from their variables.
