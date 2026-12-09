@@ -41,6 +41,8 @@ BRIEF_BRANCH = re.compile(r"(?:\brepositories:[^.\n]*?\bon|\bbase(?:\s+branch)?:
 # where one sentence of a brief or a plan's brief ends
 SENTENCE_END = re.compile(r"(?<=\.)\s+|\n+")
 BASES = "bases"
+# where the tip of a base checkout is kept before it moves to origin's line
+SAVED_BASES_REF = "refs/journal/saved/bases"
 # where Make Env keeps the feature contexts of a checkout, each recording the branch every repository was cut from
 FEATURE_CONTEXTS = Path(".environments") / "activations"
 CLASHES_BEFORE_GIVING_UP = 5
@@ -145,11 +147,16 @@ class WorkerBranch:
             pass
 
     def line_brought_up(self, base: Path, commit: str) -> None:
-        """Fast-forward a base checkout the journal keeps to the commit a worker's branch was cut at, when its branch lies behind it and holds no edits: a local release line left behind origin's counted the whole line's progress as the worker's change (task 7035, 4 Dec)."""
+        """Bring a base checkout the journal keeps that holds no edits up to commit: a fast-forward when its branch lies behind, else a move to it once every commit only the base holds has landed there, its old tip kept under the saved refs. A local release line left behind origin's counted the whole line's progress as the worker's change (task 7035, 4 Dec); the bases of feature/payroll-framework-v2, holding the hand-ins merged there before carry merges, never moved again (task 8031, 9 Dec)."""
         if not commit or not base.is_relative_to(self.config.home / BASES) or self.status_files(base):
             return
         if self.git("merge-base", "--is-ancestor", "HEAD", commit, cwd=base).returncode == 0:
             self.git("merge", "--ff-only", "-q", commit, cwd=base)
+        elif not self.carry.unshipped(base, "HEAD", commit):
+            tip = self.git("rev-parse", "HEAD", cwd=base).stdout.strip()
+            branch = self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=base).stdout.strip()
+            if self.git("update-ref", f"{SAVED_BASES_REF}/{branch}/{tip}", tip, cwd=base).returncode == 0:
+                self.git("reset", "--keep", "-q", commit, cwd=base)
 
     def worktree_tips(self, worktree: Path) -> tuple[str, ...]:
         """What the worker's worktree holds, which the worker may have moved off the journal's branch: on 19 Nov workers cut

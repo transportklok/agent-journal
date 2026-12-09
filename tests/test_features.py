@@ -7917,6 +7917,49 @@ def test_a_brief_naming_the_branch_of_its_work_cuts_the_inner_worktree_from_it_a
     assert (base / "totals.php").is_file(), "the journal's checkout of feature/payroll-v2 holds the merged work"
 
 
+def base_behind_origin(app: App, hand_in: str) -> tuple[Path, Path, str]:
+    """A platform cloned with main's refspec alone, the journal's base of feature/payroll-v2 holding a hand-in setting totals.php
+    to hand_in, and origin's line that has since taken totals.php in as "// totals" and moved on; the base, the host clone and origin's tip."""
+    root = workspace_made(app, ("platform",))
+    origin, host = app.config.root.parent / "platform-origin.git", app.config.root.parent / "platform-host"
+    git_run(root / "platform", "checkout", "-qb", "feature/payroll-v2")
+    committed(root / "platform", "payroll.php", "<?php\n// v2\n")
+    git_run(root / "platform", "checkout", "-q", "main")
+    git_run(app.config.root.parent, "clone", "-q", "--bare", str(root / "platform"), str(origin))
+    git_run(root / "platform", "remote", "add", "-t", "main", "origin", str(origin))
+    git_run(root / "platform", "fetch", "-q", "origin", "+refs/heads/feature/payroll-v2:refs/remotes/origin/feature/payroll-v2")
+    base = app.config.home / "bases" / "platform" / "feature--payroll-v2"
+    base.parent.mkdir(parents=True, exist_ok=True)
+    git_run(root / "platform", "worktree", "add", "-q", str(base), "feature/payroll-v2")
+    committed(base, "totals.php", hand_in)
+    git_run(app.config.root.parent, "clone", "-q", "-b", "feature/payroll-v2", str(origin), str(host))
+    (host / "totals.php").write_text("<?php\n// totals\n")
+    git_run(host, "add", "totals.php")
+    git_run(host, "-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-qm", "Payroll totals (#5)")
+    tip = committed(host, "newest.php", "<?php\n// origin moved on\n")
+    git_run(host, "push", "-q", "origin", "feature/payroll-v2")
+    return base, host, tip
+
+
+def test_a_feature_base_whose_hand_ins_landed_is_brought_up_to_origins_head_before_a_worker_is_cut(app: App, monkeypatch):
+    """Task 8031 (9 Dec): the bases of feature/payroll-framework-v2 lay 573 commits behind origin's, since a fetch of a branch outside
+    the clone's refspec moved no remote-tracking ref and a base holding its own hand-ins could not fast-forward."""
+    base, _, tip = base_behind_origin(app, "<?php\n// totals\n")
+    old = git_run(base, "rev-parse", "HEAD").stdout.strip()
+    _, folder, _ = worktree_worker(app, monkeypatch, "Repositories: platform, on feature/payroll-v2. Payroll totals")
+    assert git_run(base, "rev-parse", "HEAD").stdout.strip() == tip, "the base is moved to origin's head"
+    assert git_run(folder / "platform", "rev-parse", "HEAD").stdout.strip() == tip, "the worker is cut at origin's head"
+    assert git_run(base, "rev-parse", f"refs/journal/saved/bases/feature/payroll-v2/{old}").stdout.strip() == old, "the base's old tip is kept"
+
+
+def test_a_feature_base_holding_a_hand_in_origin_lacks_is_left_where_it_is(app: App, monkeypatch):
+    base, _, _ = base_behind_origin(app, "<?php\n// only on the base\n")
+    old = git_run(base, "rev-parse", "HEAD").stdout.strip()
+    _, folder, _ = worktree_worker(app, monkeypatch, "Repositories: platform, on feature/payroll-v2. Payroll totals")
+    assert git_run(base, "rev-parse", "HEAD").stdout.strip() == old, "a base with work origin lacks is never moved"
+    assert (folder / "platform" / "totals.php").read_text() == "<?php\n// only on the base\n", "the worker is cut from the base as it is"
+
+
 def test_a_brief_branch_only_origin_holds_is_fetched_and_checked_out_and_a_repository_without_it_stays_on_its_own(app: App, monkeypatch):
     root = workspace_made(app, ("platform", "mobile"))
     origin = app.config.root.parent / "platform-origin.git"
