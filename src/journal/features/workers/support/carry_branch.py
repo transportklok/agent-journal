@@ -58,7 +58,9 @@ class CarryBranch:
         branch = self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=checkout).stdout.strip()
         if self.git("remote", "get-url", REMOTE, cwd=checkout).returncode != 0:
             return ""
-        subprocess.run(["git", "fetch", "-q", REMOTE, branch], cwd=checkout, capture_output=True, text=True, timeout=FETCH_TIMEOUT_SECONDS)
+        # the refspec is named: a checkout cloned with one branch updates no remote-tracking ref of any other, and on 9 Dec the
+        # bases of feature/payroll-framework-v2 were cut 573 commits behind origin's
+        subprocess.run(["git", "fetch", "-q", REMOTE, f"+refs/heads/{branch}:{self.origin(checkout)}"], cwd=checkout, capture_output=True, text=True, timeout=FETCH_TIMEOUT_SECONDS)
         remote = self.origin(checkout)
         return remote if self.is_commit(checkout, remote) else ""
 
@@ -72,13 +74,18 @@ class CarryBranch:
 
     def diverged(self, checkout: Path, ref: str, remote: str) -> str:
         """Move a carry ref that cannot merge origin's branch to origin's tip when origin holds every carry-only patch, its old tip kept under the saved refs; else name the carry-only commits origin lacks."""
-        unshipped = [line[2:] for line in self.git("cherry", "-v", remote, ref, cwd=checkout).stdout.splitlines() if line.startswith("+ ")]
-        if unshipped and not self.landed(checkout, ref, remote):
+        unshipped = self.unshipped(checkout, ref, remote)
+        if unshipped:
             return f"{ref}, which cannot take in {remote} and holds commits origin lacks: {'; '.join(unshipped)}; the worker is rebased onto {remote}"
         tip = self.git("rev-parse", ref, cwd=checkout).stdout.strip()
         self.moved(checkout, f"{SAVED_REF}/{ref.removeprefix(CARRY_REF + '/')}/{tip}", tip, f"keep {ref} before it moves to {remote}")
         moved = self.git("update-ref", "--create-reflog", "-m", f"move to {remote}, which holds every carry-only patch", ref, remote, tip, cwd=checkout)
         return "" if moved.returncode == 0 else f"{ref}, which moved while it was being moved to {remote}"
+
+    def unshipped(self, checkout: Path, ref: str, remote: str) -> list[str]:
+        """The commits of ref beyond remote whose work origin lacks, each as its sha and subject; none when their work landed on origin."""
+        unshipped = [line[2:] for line in self.git("cherry", "-v", remote, ref, cwd=checkout).stdout.splitlines() if line.startswith("+ ")]
+        return [] if not unshipped or self.landed(checkout, ref, remote) else unshipped
 
     def landed(self, checkout: Path, ref: str, remote: str) -> bool:
         """Whether origin's line once held every file the carry-only commits touched exactly as the carry ref holds it: their work

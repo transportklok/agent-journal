@@ -98,6 +98,24 @@ def carry(connection, bus, scope) -> CarryBranch:
     return CarryBranch(settings)
 
 
+def test_origins_copy_of_a_branch_outside_the_clones_refspec_is_fetched_fresh(tmp_path, carry):
+    """Task 8031 (9 Dec): a clone fetching main alone never moved origin's feature/payroll-framework-v2, and the journal's bases fell 573 commits behind."""
+    workspace = Workspace(tmp_path)
+    git(workspace.host, "checkout", "-qb", "feature/v2")
+    git(workspace.host, "push", "-q", "origin", "feature/v2")
+    git(workspace.checkout, "config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main")
+    git(workspace.checkout, "fetch", "-q", "origin", "+refs/heads/feature/v2:refs/remotes/origin/feature/v2")
+    git(workspace.checkout, "checkout", "-q", "-b", "feature/v2", "origin/feature/v2")
+    (workspace.host / "v2.txt").write_text("v2\n")
+    git(workspace.host, "add", "v2.txt")
+    git(workspace.host, "commit", "-qm", "v2 moved on")
+    git(workspace.host, "push", "-q", "origin", "feature/v2")
+
+    remote = carry.remote(workspace.checkout)
+
+    assert git(workspace.checkout, "rev-parse", remote) == git(workspace.host, "rev-parse", "HEAD"), "origin's copy is its tip now, not the one fetched first"
+
+
 def test_three_worker_merges_leave_main_level_or_behind_origin_and_every_pull_a_fast_forward(tmp_path, carry):
     workspace = Workspace(tmp_path)
     start = git(workspace.checkout, "rev-parse", "main")
