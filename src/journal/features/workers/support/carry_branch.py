@@ -89,8 +89,13 @@ class CarryBranch:
         if not base:
             return False
         touched = self.git("diff", "--name-only", "--no-renames", base, ref, cwd=checkout).stdout.splitlines()
-        origin_log = self.git("log", "--format=%s%n%b", f"{base}..{remote}", cwd=checkout).stdout.lower()
-        return bool(touched) and all(self.held_on_origin(checkout, ref, remote, base, path) or self.tasks_on_origin(checkout, ref, base, path, origin_log)
+        # Origin's line is searched from a day before the oldest carry-only commit, not from the merge base: the carry ref takes
+        # origin in by merge, so the merge base moves past the pull requests that delivered its older commits (8 Dec: tasks
+        # delivered as workspace #513-515 fell out of a base..origin window and the carry ref clashed again).
+        oldest = self.git("log", "--format=%ct", "--no-merges", f"{remote}..{ref}", cwd=checkout).stdout.split()
+        since = f"--since={int(min(oldest)) - 86400}" if oldest else f"--since={0}"
+        origin_log = self.git("log", "--format=%s%n%b", since, remote, cwd=checkout).stdout.lower()
+        return bool(touched) and all(self.held_on_origin(checkout, ref, remote, since, path) or self.tasks_on_origin(checkout, ref, base, path, origin_log)
                                      for path in touched)
 
     def tasks_on_origin(self, checkout: Path, ref: str, base: str, path: str, origin_log: str) -> bool:
@@ -101,9 +106,9 @@ class CarryBranch:
         tasks = [TASK_SUBJECT.match(subject) for subject in subjects]
         return bool(tasks) and all(task and re.search(rf"\btask {task.group(1)}\b", origin_log) for task in tasks)
 
-    def held_on_origin(self, checkout: Path, ref: str, remote: str, base: str, path: str) -> bool:
+    def held_on_origin(self, checkout: Path, ref: str, remote: str, since: str, path: str) -> bool:
         wanted = self.blob(checkout, ref, path)
-        changes = self.git("rev-list", f"{base}..{remote}", "--", path, cwd=checkout).stdout.split()
+        changes = self.git("rev-list", since, remote, "--", path, cwd=checkout).stdout.split()
         return any(self.blob(checkout, commit, path) == wanted for commit in changes)
 
     def blob(self, checkout: Path, commit: str, path: str) -> str:
