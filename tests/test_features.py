@@ -3254,6 +3254,26 @@ def test_work_that_may_be_left_undone_is_skipped_once_the_deferred_work_is_far_b
     assert deferred.depth() == ListenerQueue.QUEUE_WARNING_ITEMS + 1, "the journal's own work is always added"
 
 
+def test_a_merge_result_reaches_its_plugins_however_far_the_deferred_work_is_behind(tmp_path):
+    from types import SimpleNamespace
+    from journal.config import Config
+    from journal.events.worker_merge_result import WorkerMergeResult
+    from journal.features.plugins.listeners.plugin_merge_relay import PluginMergeRelay
+    from journal.support.fault_log import FaultLog
+    from journal.support.listener_queue import ListenerQueue
+    deferred, relayed = ListenerQueue(FaultLog(Config(tmp_path))), []
+    for i in range(ListenerQueue.QUEUE_WARNING_ITEMS):
+        deferred.add_bounded(lambda: None, f"plugin {i}")
+    plugin = SimpleNamespace(name="work-delivery", manifest=SimpleNamespace(has_window=lambda key: False))
+    relay = SimpleNamespace(listeners=lambda event, environment_id: [plugin], postponed=lambda plugin, event, environment_id: relayed.append(event.task))
+    settings = SimpleNamespace(integer=lambda option: 10000)
+    merged = WorkerMergeResult(environment_id=1, worker=7, name="Ada", task=12, branch="worker/7-Ada", worktree=str(tmp_path), commits="abc1234")
+    PluginMergeRelay(relay, deferred, settings, None, None).handle(merged)
+    assert deferred.skipped == 0 and deferred.depth() == ListenerQueue.QUEUE_WARNING_ITEMS + 1, "a merge result is never skipped: a plugin that ships the merge would leave its commits undelivered"
+    deferred.run_waiting()
+    assert relayed == [12], "the plugin receives the merge once the work before it is done"
+
+
 def test_a_read_that_asks_a_server_outside_is_not_judged_against_the_budget(app: App, monkeypatch):
     from journal.http.router import Router
     from journal.http.support.request import Request
