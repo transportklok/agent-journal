@@ -47,6 +47,7 @@ from journal.features.workers.jobs.worker_memory_watch import WorkerMemoryWatch
 from journal.features.workers.jobs.worker_watch import WorkerWatch
 from journal.features.workers.jobs.auto_dispatch import AutoDispatch
 from journal.features.workers.listeners.queue_handoff_at_review import QueueHandoffAtReview
+from journal.features.workers.jobs.removed_worktree_cleanup import RemovedWorktreeCleanup
 from journal.features.workers.jobs.worktree_cleanup import WorktreeCleanup
 from journal.support.option import USER, Option
 from journal.support.option_scope import OptionScope
@@ -114,7 +115,7 @@ class Workers(Feature[WorkersData]):
     states = (Orchestrating, Soloing, OrchestratingPlan, Delegating, WorkingTask, Researching)
     commands = (WorkerCommand, SubagentCommand, TestsCommand, ModeCommand, CarryCommand)
     seeds = (WorkersSeed, SubagentsSeed, TestTurnsResume)
-    jobs = (WorkerWatch, WorkerMemoryWatch, WorktreeCleanup, AutoDispatch)
+    jobs = (WorkerWatch, WorkerMemoryWatch, RemovedWorktreeCleanup, WorktreeCleanup, AutoDispatch)
     process_cards = (WorkerProcessCard, SubagentProcessCard, TestRunProcessCard)
     answer_listeners = ((SilentWorkerRecord, Blocking.ANSWER), (WorkerAssignment, Blocking.NEXT_DECISION), (WorkerSessionAssignment, Blocking.NEXT_DECISION), (DispatcherSessionFollow, Blocking.NEXT_DECISION), (WorkerTaskChanges, Blocking.NEXT_DECISION))
     listeners = (QueueHandoffAtReview, WorkerProgressRecord, MergedTestRunStop, SubagentRecord, SubagentCards, WorkerCards, TestRunCard, WorkerMomentCards, WorkerMergeCard, WorkerStartedCard, LimitResumes, QueueTurnResumes, MergedLinesRecord, CommittedLinesRecord, FirstReportRecord, OpenWorkWaitRecord, WorkerMergeRefusalCard, DispatchRefusalCards, UnfinishedClockOut, ShortfallReturn, MergeClashReturn, BranchClashCheck, TaskTouch, WorkerBriefRecord, WorkerBriefBinding, WorkerNoteRecord, WorkerTurnRecord, SubagentTurnRecord, SubagentMessageRecord, TestRunRecord, TestTurnRelease, TestTurnTaskRelease, LoadRecord, LoadTickRecord, ModelFitRecord, WaitRecord, FitnessRecord, MeasureLineRecord)

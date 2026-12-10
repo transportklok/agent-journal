@@ -731,20 +731,9 @@ class WorkerBranch:
 
     def removed(self, folder: Path, branch: str, checkouts: list[Path]) -> None:
         self.removed_root.mkdir(parents=True, exist_ok=True)
+        os.utime(folder, None)
         folder.rename(self.removed_root / folder.name)
-        self.deferred.add(lambda: self.cleared(branch, checkouts))
-
-    def cleared(self, branch: str, checkouts: list[Path]) -> None:
-        self.removed_emptied()
-        self.pruned(branch, checkouts)
-
-    def removed_emptied(self) -> None:
-        """Deletes every folder moved aside for removal: a clearing lost to a restart, or one whose git pruning timed out
-        before the delete, left 76 there on the hosted journal, some 110 GB (2 Dec)."""
-        if not self.removed_root.is_dir():
-            return
-        for folder in self.removed_root.iterdir():
-            idly_removed(folder)
+        self.deferred.add(lambda: self.pruned(branch, checkouts))
 
     def pruned(self, branch: str, checkouts: list[Path]) -> None:
         for checkout in checkouts:

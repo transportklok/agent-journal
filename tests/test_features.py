@@ -8384,18 +8384,69 @@ def test_a_completed_worker_that_had_clocked_out_is_no_longer_waiting_to_be_chec
         assert workers.find(worker.id).state == WorkerState.RELEASED
 
 
-def test_the_hourly_cleanup_deletes_worktrees_moved_aside_and_left_by_an_earlier_removal(app: App):
-    """2 Dec: 76 worktrees, some 110 GB, lay in .journal/removed-worktrees, their clearing lost to restarts."""
-    from journal.features.workers.jobs.worktree_cleanup import WorktreeCleanup
+def test_scheduled_cleanup_clears_old_worktrees_and_gives_new_removals_their_grace_period(app: App):
+    from journal.engine.job_runner import JobRunner
+    from journal.features.workers.jobs.removed_worktree_cleanup import GRACE_SECONDS, RemovedWorktreeCleanup
     from journal.features.workers.support.worker_branch import WorkerBranch
-    left = app.container.get(WorkerBranch).removed_root / "2756-Fridtjof-Nansen" / "platform"
+    branch = app.container.get(WorkerBranch)
+    old = branch.removed_root / "2756-Fridtjof-Nansen"
+    left = old / "platform"
     left.mkdir(parents=True)
     (left / "vendor.txt").write_text("a copy")
     closed = left / "work" / "work"
     closed.mkdir(parents=True)
     closed.chmod(0)
-    app.container.get(WorktreeCleanup).tick(timing.time())
-    assert not any(app.container.get(WorkerBranch).removed_root.iterdir()), "what was moved aside is gone, a Docker work folder closed to its owner too"
+    now = timing.time()
+    os.utime(old, (now - GRACE_SECONDS, now - GRACE_SECONDS))
+    active = branch.removed_root.parent / "a-newly-removed-worktree"
+    active.mkdir()
+    os.utime(active, (now - GRACE_SECONDS, now - GRACE_SECONDS))
+    branch.removed(active, "worker/unused", [])
+    app.container.get(ListenerQueue).drain()
+    parked = branch.removed_root / active.name
+    job = app.container.get(RemovedWorktreeCleanup)
+    runner = app.container.get(JobRunner)
+    runner.register(job)
+    runner.run_due(now)
+    runner.run_due(now + job.interval_seconds)
+    assert not old.exists()
+    assert parked.is_dir()
+    runner.run_due(parked.stat().st_mtime + GRACE_SECONDS)
+    assert not parked.exists()
+
+
+def test_a_failed_removed_worktree_does_not_stop_cleanup_of_other_expired_worktrees(app: App, monkeypatch):
+    from journal.features.workers.jobs import removed_worktree_cleanup
+    from journal.features.workers.jobs.removed_worktree_cleanup import GRACE_SECONDS, RemovedWorktreeCleanup
+    from journal.features.workers.support.worker_branch import WorkerBranch
+    from journal.support.fault_log import FaultLog
+    root = app.container.get(WorkerBranch).removed_root
+    blocked, expired = root / "blocked", root / "expired"
+    outside = root.parent / "outside"
+    outside.mkdir()
+    blocked.mkdir(parents=True)
+    expired.mkdir()
+    alias = root / "outside-link"
+    alias.symlink_to(outside, target_is_directory=True)
+    now = timing.time()
+    for folder in (blocked, expired, outside):
+        os.utime(folder, (now - GRACE_SECONDS, now - GRACE_SECONDS))
+    delete = removed_worktree_cleanup.idly_removed
+    attempts = []
+
+    def remove(folder):
+        attempts.append(folder)
+        if len(attempts) == 1:
+            raise PermissionError("root-owned dependency directory")
+        delete(folder)
+
+    monkeypatch.setattr(removed_worktree_cleanup, "idly_removed", remove)
+    app.container.get(RemovedWorktreeCleanup).tick(now + 1)
+    assert set(attempts) == {blocked, expired}
+    assert attempts[0].is_dir()
+    assert not attempts[1].exists()
+    assert alias.is_symlink() and outside.is_dir()
+    assert f"removed worktree {attempts[0].name}" in app.container.get(FaultLog).path().read_text()
 
 
 def test_task_list_pages_through_the_tasks_of_one_state(tmp_path, monkeypatch):
