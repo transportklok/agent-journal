@@ -8386,3 +8386,23 @@ def test_a_subagent_unheard_for_six_hours_is_ended_and_one_heard_lately_is_left(
     assert researchers() == [], "unheard for six hours, it is ended"
     with app.container.get(Scope).environment(MAIN):
         assert [a.state for a in agents.selected_globally(agents.query().filter(role=AgentRole.SUBAGENT))] == [ENDED_STATE]
+
+
+def test_a_worker_cut_from_main_and_moved_onto_a_held_base_is_judged_by_where_it_was_cut(app: App):
+    import subprocess
+    from journal.features.workers.support.worker_branch import WorkerBranch
+    from journal.models.worker import Worker
+    checkout, base = app.config.root / "platform", app.config.home / "bases" / "platform" / "feature--v2"
+    checkout.mkdir()
+    git = lambda *argv, cwd=checkout: subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=T", *argv], cwd=cwd, capture_output=True, text=True, timeout=30, check=True)
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "start")
+    git("worktree", "add", "-q", "-b", "feature/v2", str(base))
+    git("commit", "-q", "--allow-empty", "-m", "v2 work", cwd=base)
+    git("branch", "worker/5-Ada", "main")
+    git("branch", "-f", "worker/5-Ada", "feature/v2")
+    git("branch", "worker/6-Grace", "feature/v2")
+    branch = app.container.get(WorkerBranch)
+
+    assert branch.inner_checkout(Worker(id=5, name="Ada"), "platform") == checkout, "a worker cut from main and rebased onto the base by mistake goes back to main"
+    assert branch.inner_checkout(Worker(id=6, name="Grace"), "platform") == base, "a worker cut from the base keeps it"
