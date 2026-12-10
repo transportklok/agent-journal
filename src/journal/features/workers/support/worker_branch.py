@@ -369,10 +369,10 @@ class WorkerBranch:
         blocked = self.blocking(pending, worker)
         if blocked:
             raise Rejection(f"worker {worker.id}'s work was not merged: something in the project is in the way\n{blocked}")
-        clashing = self.clash(pending, worker)
+        merges, clashing = self.merge_pending(pending, worker)
         if clashing:
             raise MergeClash(worker.id, clashing)
-        return ", ".join(self.head(repository) for repository in pending)
+        return ", ".join(self.head(repository) for repository in merges)
 
     def merging_event(self, type_name: type[WorkerMerging], worker: Worker, task_id: int, window_ms: int) -> WorkerMerging:
         return type_name(environment_id=worker.environment_id, worker=worker.id, name=worker.name, task=task_id, branch=self.name(worker), worktree=str(self.folder(worker)), repositories=worker.repositories, files=self.touched(worker) or (), base=self.base(worker), window_ms=window_ms)
@@ -388,24 +388,26 @@ class WorkerBranch:
         return f"{repository.folder} {head}" if repository.is_inner else head
 
     def refusal(self, pending: list[WorkerRepository], worker: Worker) -> str:
-        return self.blocking(pending, worker) or self.clash(pending, worker)
+        return self.blocking(pending, worker) or self.merge_pending(pending, worker)[1]
 
     def blocking(self, pending: list[WorkerRepository], worker: Worker) -> str:
         return next((reason for repository in pending if (reason := self.blocked(repository, worker))), "")
 
-    def clash(self, pending: list[WorkerRepository], worker: Worker) -> str:
+    def merge_pending(self, pending: list[WorkerRepository], worker: Worker) -> tuple[list[WorkerRepository], str]:
         for repository in pending:
             clashing = self.rebased(repository, worker)
             if clashing:
-                return f"rebased onto the branch of {repository.label()} there is a conflict in {clashing}"
+                return [], f"rebased onto the branch of {repository.label()} there is a conflict in {clashing}"
         merges = []
         for repository in pending:
+            if self.carry.is_on() and self.carry.is_ancestor(repository.checkout, self.tip(repository, worker), self.carry.origin(repository.checkout)):
+                continue
             clashing = self.merged(repository, worker)
             if clashing:
                 note = f"; {', '.join(merge.label() for merge in merges)} took its commits in already" if merges else ""
-                return f"there is a conflict in {clashing}{note}"
+                return merges, f"there is a conflict in {clashing}{note}"
             merges.append(repository)
-        return ""
+        return merges, ""
 
     def blocked(self, repository: WorkerRepository, worker: Worker) -> str:
         checkout = repository.checkout
@@ -516,19 +518,17 @@ class WorkerBranch:
         refused = self.carry.refreshed(repository.checkout)
         onto = self.carry.origin(repository.checkout) if refused else self.into(repository)
         head = self.git("rev-parse", onto, cwd=repository.checkout).stdout.strip()
-        if refused and repository.is_present and not self.has_own_commits(repository, head):
-            # A carry ref that clashes with origin blocks only the workers with commits of their own in its repository. On 8 Dec
-            # autoscaling's carry ref clashed and 14 workers that had changed nothing there were refused at clock-out.
-            refused = ""
-        if self.git("merge-base", "--is-ancestor", head, self.tip(repository, worker), cwd=repository.checkout).returncode == 0:
+        tip = self.tip(repository, worker)
+        if tip == head or (not refused and self.carry.is_ancestor(repository.checkout, head, tip)):
             self.base_recorded(repository, head)
-            return refused
+            return ""
         if not repository.is_present:
             return f"{repository.label()}, whose worktree is gone, so its commits cannot be rebased"
         clashing = self.rebase_conflicts(repository, self.git("rebase", "--autostash", *self.own_commits_onto(repository, head), cwd=repository.worktree))
-        if not clashing:
-            self.base_recorded(repository, head)
-        return clashing or refused
+        if clashing:
+            return clashing
+        self.base_recorded(repository, head)
+        return refused if refused and self.tip(repository, worker) != head else ""
 
     def base_recorded(self, repository: WorkerRepository, head: str) -> None:
         """Record head as the base the worker's branch now stands on."""
@@ -537,10 +537,6 @@ class WorkerBranch:
         branch = self.git("symbolic-ref", "-q", "--short", "HEAD", cwd=repository.worktree).stdout.strip()
         if branch:
             self.git("update-ref", f"{BASES_REF}/{branch}", head, cwd=repository.worktree)
-
-    def has_own_commits(self, repository: WorkerRepository, head: str) -> bool:
-        """Whether the worker's branch holds commits of its own in this repository, past head: the ones own_commits_onto replays."""
-        return self.own_commits_onto(repository, head)[-1] != "HEAD"
 
     def own_commits_onto(self, repository: WorkerRepository, head: str) -> tuple[str, ...]:
         """The rebase arguments that replay only the worker's own commits onto head: those past its recorded base and on no other branch or remote, its own branch and pushed copies aside; with none, the branch just moves onto head."""
