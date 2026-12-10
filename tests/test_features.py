@@ -7983,12 +7983,32 @@ def test_a_feature_base_whose_hand_ins_landed_is_brought_up_to_origins_head_befo
     assert git_run(base, "rev-parse", f"refs/journal/saved/bases/feature/payroll-v2/{old}").stdout.strip() == old, "the base's old tip is kept"
 
 
-def test_a_feature_base_holding_a_hand_in_origin_lacks_is_left_where_it_is(app: App, monkeypatch):
-    base, _, _ = base_behind_origin(app, "<?php\n// only on the base\n")
+@pytest.mark.parametrize("obstacle", ["unreachable origin", "unshipped hand-in", "uncommitted edit"])
+def test_a_fresh_worker_refuses_a_feature_base_that_cannot_reach_origins_head(app: App, obstacle):
+    from journal.models.worker import Worker
+    from journal.support.worktree_failure import WorktreeFailure
+
+    hand_in = "// only on the base" if obstacle == "unshipped hand-in" else "// totals"
+    base, _, tip = base_behind_origin(app, f"<?php\n{hand_in}\n")
     old = git_run(base, "rev-parse", "HEAD").stdout.strip()
-    _, folder, _ = worktree_worker(app, monkeypatch, "Repositories: platform, on feature/payroll-v2. Payroll totals")
-    assert git_run(base, "rev-parse", "HEAD").stdout.strip() == old, "a base with work origin lacks is never moved"
-    assert (folder / "platform" / "totals.php").read_text() == "<?php\n// only on the base\n", "the worker is cut from the base as it is"
+    assert old != tip
+    if obstacle == "unreachable origin":
+        git_run(base, "remote", "set-url", "origin", str(app.config.root.parent / "missing.git"))
+        assert git_run(base, "rev-parse", "origin/feature/payroll-v2").returncode == 0
+    totals = base / "totals.php"
+    if obstacle == "uncommitted edit":
+        totals.write_text(totals.read_text() + "// uncommitted\n")
+    contents = totals.read_text()
+    worker = Worker(id=1, environment_id=MAIN, name="Worker 1", worktree=True, brief="Repositories: platform, on feature/payroll-v2.")
+
+    reason = "fetch from origin" if obstacle == "unreachable origin" else "could not move to origin"
+    with app.container.get(Scope).environment(MAIN), pytest.raises(WorktreeFailure, match=reason):
+        app.container.get(WorkerRunner).workplace(worker)
+
+    branch = app.container.get(WorkerBranch)
+    assert not branch.folder(worker).exists()
+    assert git_run(base, "rev-parse", "HEAD").stdout.strip() == old
+    assert totals.read_text() == contents
 
 
 def test_a_brief_branch_only_origin_holds_is_fetched_and_checked_out_and_a_repository_without_it_stays_on_its_own(app: App, monkeypatch):

@@ -343,8 +343,7 @@ class WorkerRunner:
         if self.branch.git("rev-parse", "--verify", "-q", f"refs/heads/{branch}", cwd=checkout).returncode == 0:
             argv = (str(path), branch)
         elif self.branch.git("rev-parse", "--verify", "-q", "HEAD", cwd=checkout).returncode == 0:
-            self.branch.line_fetched(checkout)
-            argv = ("-b", branch, str(path), "HEAD")
+            argv = ("-b", branch, str(path), self.branch.cut_tip(checkout, worker))
         else:
             return False
         try:
