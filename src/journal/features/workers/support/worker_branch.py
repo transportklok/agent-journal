@@ -309,7 +309,10 @@ class WorkerBranch:
 
     def unpushed(self, folder: Path) -> list[str]:
         """The commits of the folder's HEAD that no remote branch holds, nor a remote commit made since that carries the same patch."""
-        dates = [int(date) for date in self.git("log", "--no-merges", "--format=%ct", "HEAD", "--not", "--remotes", cwd=folder).stdout.split()]
+        log = self.git("log", "--no-merges", "--format=%ct", "HEAD", "--not", "--remotes", cwd=folder)
+        if log.returncode:
+            raise Rejection(f"git cannot read commits in {folder}: {log.stderr.strip()}")
+        dates = [int(date) for date in log.stdout.split()]
         if not dates:
             return []
         own = self.patch_ids(folder, "HEAD", "--not", "--remotes")
@@ -317,7 +320,10 @@ class WorkerBranch:
         return [commit for patch, commit in own.items() if patch not in pushed]
 
     def status_files(self, folder: Path) -> list[str]:
-        entries = iter(self.git("--no-optional-locks", "status", "--porcelain=v1", "-z", cwd=folder).stdout.split("\0"))
+        status = self.git("--no-optional-locks", "status", "--porcelain=v1", "-z", cwd=folder)
+        if status.returncode:
+            raise Rejection(f"git cannot read status in {folder}: {status.stderr.strip()}")
+        entries = iter(status.stdout.split("\0"))
         files = []
         for entry in filter(None, entries):
             files.append(entry[3:])
@@ -438,7 +444,7 @@ class WorkerBranch:
         patches = self.git("log", "-p", "--no-merges", "--format=commit %H", *revisions, cwd=checkout)
         if patches.returncode != 0:
             return {}
-        ids = subprocess.run(["git", "patch-id", "--stable"], cwd=checkout, input=patches.stdout, capture_output=True, text=True, timeout=GIT_TIMEOUT_SECONDS)
+        ids = subprocess.run(["git", "patch-id", "--stable"], cwd=checkout, input=patches.stdout, capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=GIT_TIMEOUT_SECONDS)
         return {line.split()[0]: line.split()[1] for line in ids.stdout.splitlines() if len(line.split()) == 2}
 
     def checkout_blocked(self, repository: WorkerRepository, worker: Worker) -> str:

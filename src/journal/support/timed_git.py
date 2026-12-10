@@ -13,7 +13,7 @@ class TimedGit:
 
     def run(self, argv: list[str], cwd: Path, timeout: float) -> subprocess.CompletedProcess:
         started = time.time()
-        process = subprocess.Popen(argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+        process = subprocess.Popen(argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="surrogateescape", start_new_session=True)
         try:
             out, err = process.communicate(timeout=timeout)
         except subprocess.TimeoutExpired as expired:
@@ -35,7 +35,7 @@ class TimedGit:
             sys.stderr.write(f"removed the {lock} the timed-out git left behind\n")
 
     def lock(self, cwd: Path) -> Path | None:
-        found = subprocess.run(["git", "-C", str(cwd), "rev-parse", "--absolute-git-dir"], capture_output=True, text=True, timeout=10)
+        found = subprocess.run(["git", "-C", str(cwd), "rev-parse", "--absolute-git-dir"], capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=10)
         return Path(found.stdout.strip()) / "index.lock" if found.returncode == 0 else None
 
     def held(self, lock: Path) -> bool:

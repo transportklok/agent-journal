@@ -5456,6 +5456,68 @@ def test_a_retired_workers_worktree_is_removed_once_its_unsaved_work_is_kept_in_
     assert git_run(app.config.root, "show", f"{ref}:notes.md").stdout == "notes never added\n"
 
 
+def test_clear_archives_an_unreadable_inner_repository_before_removing_the_worktree(app: App, monkeypatch):
+    import tarfile
+
+    folder = retired_worker_with_unsaved_work(app, monkeypatch)
+    (folder / "platform" / ".git").unlink()
+    (folder / "platform" / "local.txt").write_bytes(b"not in Git\xff\n")
+    (folder / "platform" / "composer-link").symlink_to("/unavailable/container/path")
+    outcome = cleared(app)
+
+    archives = list((app.config.home / "saved-worktrees").glob("*.tar.gz"))
+    assert len(archives) == 1 and str(archives[0]) in outcome
+    assert not folder.exists()
+    with tarfile.open(archives[0]) as archive:
+        assert archive.extractfile("platform/local.txt").read() == b"not in Git\xff\n"
+        assert archive.getmember("platform/composer-link").linkname == "/unavailable/container/path"
+    ref = f"refs/journal/saved/{folder.name}"
+    assert git_run(app.config.root, "show", f"{ref}:notes.md").stdout == "notes never added\n"
+
+
+def test_clear_keeps_the_worktree_if_an_unreadable_repository_cannot_be_archived(app: App, monkeypatch):
+    import tarfile
+    from journal.support.rejection import Rejection
+
+    folder = retired_worker_with_unsaved_work(app, monkeypatch)
+    (folder / "platform" / ".git").unlink()
+
+    def refused(*args, **kwargs):
+        raise PermissionError("unreadable file")
+
+    monkeypatch.setattr(tarfile.TarFile, "add", refused)
+    with pytest.raises(Rejection, match=r"save .*platform.*unreadable file.*worktree stays"):
+        cleared(app)
+    assert (folder / "platform" / "app.php").is_file()
+    assert not list((app.config.home / "saved-worktrees").iterdir())
+
+
+def test_clear_reports_an_unreadable_index_and_leaves_the_worktree(app: App, monkeypatch):
+    from journal.support.rejection import Rejection
+
+    folder = retired_worker_with_unsaved_work(app, monkeypatch)
+    inner = folder / "platform"
+    index = Path(git_run(inner, "rev-parse", "--path-format=absolute", "--git-path", "index").stdout.strip())
+    index.write_bytes(b"corrupt index")
+    with pytest.raises(Rejection, match=r"git cannot read status in .*platform"):
+        cleared(app)
+    assert (inner / "app.php").is_file()
+
+
+def test_clear_keeps_commits_whose_git_patches_contain_non_utf8_bytes(app: App, monkeypatch):
+    folder = retired_worker_with_unsaved_work(app, monkeypatch)
+    inner = folder / "platform"
+    content = b"an ISO-8859-1 word with \xfc\n"
+    (inner / "legacy.txt").write_bytes(content)
+    assert git_run(inner, "add", "legacy.txt").returncode == 0
+    assert git_run(inner, "commit", "-m", "keep the legacy file").returncode == 0
+
+    outcome = cleared(app)
+    ref = f"refs/journal/saved/{folder.name}"
+    assert not folder.exists() and ref in outcome
+    assert subprocess.check_output(["git", "show", f"{ref}:legacy.txt"], cwd=app.config.root / "platform") == content
+
+
 def test_a_retired_workers_worktree_a_container_mounts_stays_whole(app: App, monkeypatch):
     from journal.support.rejection import Rejection
     folder = retired_worker_with_unsaved_work(app, monkeypatch)
