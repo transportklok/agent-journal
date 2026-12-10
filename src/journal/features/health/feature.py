@@ -7,6 +7,7 @@ from journal.features.health.listeners.supervisor_loss_notice import SupervisorL
 from journal.features.health.seeds.hook_health_seed import HookHealthSeed
 from journal.features.health.jobs.database_backup import DatabaseBackup
 from journal.features.health.jobs.runtime_trim import RuntimeTrim
+from journal.features.health.jobs.stale_researcher_close import StaleResearcherClose
 from journal.features.health.jobs.wal_checkpoint import WalCheckpoint
 from journal.features.health.health_conduct import HealthConduct
 from journal.features.health.health_nudges import HealthNudges
@@ -22,7 +23,7 @@ class Health(Feature[UncheckedWork]):
     options = (HealthOptions.CHECK_SECONDS, HealthOptions.ANSWER_SECONDS, HealthOptions.MISSES, HealthOptions.BOOT_SECONDS, HealthOptions.HOOK_HEALTH_SECONDS, HealthOptions.BACKUP_MINUTES, HealthOptions.BACKUP_COUNT)
     listeners = (BypassNotice, HookHealthRecord, SupervisorLossNotice)
     seeds = (HookHealthSeed,)
-    jobs = (DatabaseBackup, WalCheckpoint, RuntimeTrim)
+    jobs = (DatabaseBackup, WalCheckpoint, RuntimeTrim, StaleResearcherClose)
     commands = (SupervisionCommand,)
     nudges = (HealthNudges.UNCHECKED_WORK, HealthNudges.PANIC_WATCH)
     data = (UncheckedWorkReader,)
