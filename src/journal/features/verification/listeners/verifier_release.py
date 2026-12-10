@@ -10,4 +10,4 @@ class VerifierRelease(Listener[VerifierExited]):
         self.dispatch = dispatch
 
     def handle(self, event: VerifierExited) -> None:
-        self.dispatch.released()
+        self.dispatch.released(event.environment_id)

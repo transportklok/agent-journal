@@ -4329,6 +4329,21 @@ def test_a_workers_agent_row_is_never_the_main_agent_and_ends_with_its_process(a
         assert agents.session_agent("w-1").state == "ended" and agents.session_agent("w-2").state != "ended", "a worker's row ends with its process, and no other"
 
 
+def test_orchestrator_provider_uses_the_latest_persisted_main_session_per_environment(app: App):
+    from journal.engine.support.session_agents import SessionAgents
+    from journal.repositories.agents import Agents
+    hook(app, "SessionStart")
+    agents = app.container.get(Agents)
+    app.container.get(SessionAgents).agent("codex-session", 1, "codex")
+    with app.container.get(Scope).environment(2):
+        app.container.get(SessionAgents).agent("other-env-session", 2, "claude")
+
+    assert agents.orchestrator_provider(1) == "codex", "a persisted provider switch selects the latest active main session"
+    assert agents.orchestrator_provider(2) == "claude", "another environment keeps its own active main provider"
+    main = agents.main_scoped(1)[0]
+    assert main.session == "codex-session" and main.provider == "codex" and "claude:s1" in main.previous_sessions, "the takeover updates the persisted main row across a restart"
+
+
 def test_every_caller_names_its_kind_and_a_subagent_is_told_by_its_agents_session(app: App):
     from journal.support.announced_commands import AnnouncedCommands
     from journal.support.agent_role import AgentRole

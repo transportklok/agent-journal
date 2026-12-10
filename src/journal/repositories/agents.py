@@ -59,6 +59,10 @@ class Agents(ScopedRepository[Agent]):
     def main_scoped(self, environment_id: int) -> list[Agent]:
         return self.selected_globally(self.unended_query().filter(environment_id=environment_id, role=AgentRole.MAIN).order("id"))
 
+    def orchestrator_provider(self, environment_id: int) -> str | None:
+        mains = self.main_scoped(environment_id)
+        return max(mains, key=lambda agent: (agent.update_time, agent.id)).provider if mains else None
+
     def researchers(self, session: str) -> list[Agent]:
         return self.selected_globally(self.unended_query().filter(role=AgentRole.SUBAGENT).filter_prefix("session", ResearcherSession.joined(session, "")))
 

@@ -16,4 +16,4 @@ class VerifierRetirement(Listener[ReaderReportJudged]):
         for verifier in self.verifiers.session_checkers(event.verifier_session):
             judged = verifier.judged()
             self.verifiers.save(judged if ProcessCheck.is_running(judged.pid) else judged.exited(), Actor.system())
-        self.dispatch.released()
+        self.dispatch.released(event.environment_id)
