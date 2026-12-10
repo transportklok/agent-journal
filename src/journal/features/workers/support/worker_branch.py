@@ -18,6 +18,7 @@ from journal.support.timed_git import TimedGit
 from journal.support.rejection import Rejection
 from journal.support.worktree_refs import BASES_REF, TIPS_REF
 from journal.support.worktree import Worktree
+from journal.support.worktree_failure import WorktreeFailure
 from journal.repositories.environments import Environments
 from journal.repositories.setting_rows import SettingRows
 from journal.sync.team_account import TeamAccount
@@ -138,14 +139,28 @@ class WorkerBranch:
     def line_pairs(self) -> tuple[LinePair, ...]:
         return LinePair.parsed(self.settings.texts(WorkersOptions.LINE_PAIRS))
 
-    def line_fetched(self, base: Path) -> None:
-        """Fast-forward a base checkout the journal keeps to origin's copy of its branch, fetched now, before a worker is cut from it."""
-        if not base.is_relative_to(self.config.home / BASES):
-            return
+    def cut_tip(self, base: Path, worker: Worker) -> str:
+        """Refresh a journal-managed base from origin before cutting a new worker's branch."""
+        bases = self.config.home / BASES
+        if not base.is_relative_to(bases):
+            return "HEAD"
+        line = base.relative_to(bases)
         try:
-            self.line_brought_up(base, self.carry.remote(base))
-        except subprocess.TimeoutExpired:
-            pass
+            remote = self.carry.remote(base)
+        except subprocess.CalledProcessError as failed:
+            raise WorktreeFailure(worker.name, f"{line}: fetch from origin failed (git exit {failed.returncode})") from failed
+        except subprocess.TimeoutExpired as expired:
+            raise WorktreeFailure(worker.name, f"{line}: fetch from origin timed out") from expired
+        if not remote:
+            return "HEAD"
+        fetched = self.git("rev-parse", "--verify", f"{remote}^{{commit}}", cwd=base)
+        if fetched.returncode != 0:
+            raise WorktreeFailure(worker.name, f"{line}: could not read the fetched tip of {remote}")
+        tip = fetched.stdout.strip()
+        self.line_brought_up(base, tip)
+        if self.git("rev-parse", "HEAD", cwd=base).stdout.strip() != tip:
+            raise WorktreeFailure(worker.name, f"{line}: could not move to origin at {tip}; check the base for local edits or unshipped commits")
+        return tip
 
     def line_brought_up(self, base: Path, commit: str) -> None:
         """Bring a base checkout the journal keeps that holds no edits up to commit: a fast-forward when its branch lies behind, else a move to it once every commit only the base holds has landed there, its old tip kept under the saved refs. A local release line left behind origin's counted the whole line's progress as the worker's change (task 7035, 4 Dec); the bases of feature/payroll-framework-v2, holding the hand-ins merged there before carry merges, never moved again (task 8031, 9 Dec)."""

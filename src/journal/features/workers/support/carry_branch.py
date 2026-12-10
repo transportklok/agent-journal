@@ -34,7 +34,11 @@ class CarryBranch:
         """Fast-forward the checkout's branch to origin's and bring the carry ref up to what origin's branch merged, or name the carry-only commits that keep it from origin."""
         if not self.is_on():
             return ""
-        ref, remote = self.ref(checkout), self.remote(checkout)
+        ref = self.ref(checkout)
+        try:
+            remote = self.remote(checkout)
+        except subprocess.CalledProcessError:
+            remote = ""
         if not self.is_commit(checkout, ref):
             self.moved(checkout, ref, remote or "HEAD", f"start the carry branch at {remote or 'HEAD'}")
         if not remote:
@@ -76,15 +80,15 @@ class CarryBranch:
         return f"refs/remotes/{REMOTE}/{self.git('rev-parse', '--abbrev-ref', 'HEAD', cwd=checkout).stdout.strip()}"
 
     def remote(self, checkout: Path) -> str:
-        """origin's copy of the checkout's branch, fetched now, or empty when the checkout has no origin or it lacks the branch."""
-        branch = self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=checkout).stdout.strip()
+        """Origin's copy of the checkout's branch, fetched now, or empty for a checkout with no origin."""
         if self.git("remote", "get-url", REMOTE, cwd=checkout).returncode != 0:
             return ""
+        branch = self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=checkout).stdout.strip()
+        remote = f"refs/remotes/{REMOTE}/{branch}"
         # the refspec is named: a checkout cloned with one branch updates no remote-tracking ref of any other, and on 9 Dec the
         # bases of feature/payroll-framework-v2 were cut 573 commits behind origin's
-        subprocess.run(["git", "fetch", "-q", REMOTE, f"+refs/heads/{branch}:{self.origin(checkout)}"], cwd=checkout, capture_output=True, text=True, timeout=FETCH_TIMEOUT_SECONDS)
-        remote = self.origin(checkout)
-        return remote if self.is_commit(checkout, remote) else ""
+        subprocess.run(["git", "fetch", "-q", REMOTE, f"+refs/heads/{branch}:{remote}"], cwd=checkout, capture_output=True, text=True, timeout=FETCH_TIMEOUT_SECONDS, check=True)
+        return remote
 
     def origin_merged(self, checkout: Path, ref: str, remote: str) -> bool:
         """Merge origin's branch into the carry ref without a worktree; a conflict leaves the carry ref where it was."""
