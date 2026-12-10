@@ -1,4 +1,5 @@
 import re
+from collections import deque
 
 from journal.support.check_progress import CheckProgress
 
@@ -35,3 +36,37 @@ class CheckOutput:
             return CheckProgress(time, cls.tail(output), min(finished, total), total, round(min(finished, total) / total * 100, 1))
         output_text = PERCENT.findall(output[-2000:])
         return CheckProgress(time, cls.tail(output), percent=min(100, int(output_text[-1])) if output_text else None)
+
+
+class OutputReader:
+    """A running check's output read line by line for its progress, as CheckOutput.progress reads the whole of it: the counts are
+    kept as lines arrive and only a bounded tail is held, so reading it again each second costs the same however long the run
+    has printed. On 10 Dec three long checks re-scanned their whole output every second in the server's own process and every
+    page and hook waited on them for seconds."""
+
+    def __init__(self) -> None:
+        self.lines: deque[str] = deque(maxlen=OUTPUT_LINES * 5)
+        self.recent = ""
+        self.items = 0
+        self.steps = 0
+
+    def read(self, line: str) -> None:
+        self.lines.append(line)
+        self.recent = (self.recent + line)[-2000:]
+        listed = ITEMS.findall(line)
+        if listed:
+            self.items = int(next(filter(None, listed[-1])))
+        step = STEPS.search(line.rstrip("\n"))
+        if step and step.start() == 0:
+            self.steps += len(step.group(0))
+
+    def progress(self, time: float) -> CheckProgress:
+        counted = COUNTED.findall(self.recent)
+        tail = CheckOutput.tail("".join(self.lines))
+        if counted and 0 < int(counted[-1][1]) and int(counted[-1][0]) <= int(counted[-1][1]):
+            finished, total = int(counted[-1][0]), int(counted[-1][1])
+            return CheckProgress(time, tail, finished, total, round(finished / total * 100, 1))
+        if self.steps and self.items:
+            return CheckProgress(time, tail, min(self.steps, self.items), self.items, round(min(self.steps, self.items) / self.items * 100, 1))
+        output_text = PERCENT.findall(self.recent)
+        return CheckProgress(time, tail, percent=min(100, int(output_text[-1])) if output_text else None)
