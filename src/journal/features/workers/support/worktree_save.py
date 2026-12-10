@@ -1,7 +1,10 @@
+import os
 import shutil
+import tarfile
 import tempfile
 from pathlib import Path
 
+from journal.config import Config
 from journal.features.workers.support.worker_branch import GIT_TIMEOUT_SECONDS, WorkerBranch
 from journal.models.worker import Worker
 from journal.support.rejection import Rejection
@@ -13,27 +16,50 @@ SAVER = ("-c", "user.name=journal", "-c", "user.email=journal@localhost")
 
 
 class WorktreeSave:
-    """Keeps a worker worktree's uncommitted and untracked files and unpushed commits as one commit per repository on top of its HEAD, under refs/journal/saved/<worktree folder> in that repository, without touching the worktree."""
+    """Preserves local work in Git and archives folders Git cannot read."""
 
-    def __init__(self, branch: WorkerBranch) -> None:
+    def __init__(self, branch: WorkerBranch, config: Config) -> None:
         self.branch = branch
+        self.archive_root = config.home / "saved-worktrees"
 
     def ref(self, worker: Worker) -> str:
         return f"{SAVED_REF}/{self.branch.folder(worker).name}"
 
-    def saved(self, worker: Worker) -> tuple[str, ...]:
-        """The repository folders whose unsaved work is now kept; refused, with nothing removed, when one cannot be read as a repository."""
+    def saved(self, worker: Worker) -> str:
         folder = self.branch.folder(worker)
         candidates = [(folder, ".")] if (folder / ".git").exists() else []
         candidates += [(folder / name, name) for name in self.branch.inner_folders() if (folder / name).exists()]
-        holding = [(path, name, self.branch.unsaved(path, name)) for path, name in candidates]
-        unreadable = [name for _, name, unsaved in holding if unsaved == [f"{name}/"]]
+        unreadable, kept = [], []
+        for path, name in candidates:
+            unsaved = self.branch.unsaved(path, name)
+            if unsaved == [f"{name}/"]:
+                unreadable.append(path)
+            elif unsaved:
+                self.kept(path, self.ref(worker))
+                kept.append(name)
+        reports = []
+        if kept:
+            reports.append(f"its unsaved work in {', '.join(kept)} is kept as {self.ref(worker)}")
         if unreadable:
-            raise Rejection(f"git cannot read {', '.join(unreadable)} in {folder} as a repository, so its work cannot be kept and the worktree stays")
-        kept = [(path, name) for path, name, unsaved in holding if unsaved]
-        for path, _ in kept:
-            self.kept(path, self.ref(worker))
-        return tuple(name for _, name in kept)
+            archive = self.archived(worker, unreadable)
+            reports.append(f"its unreadable repositories are saved in {archive}")
+        return "; ".join(reports)
+
+    def archived(self, worker: Worker, paths: list[Path]) -> Path:
+        try:
+            self.archive_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=self.archive_root, prefix=f"{worker.id}-", suffix=".partial") as staging:
+                with tarfile.open(fileobj=staging, mode="w:gz", compresslevel=1) as archive:
+                    for path in paths:
+                        archive.add(path, arcname=path.name)
+                staging.flush()
+                os.fsync(staging.fileno())
+                destination = Path(staging.name).with_suffix(".tar.gz")
+                os.link(staging.name, destination)
+        except (OSError, tarfile.TarError) as fault:
+            names = ", ".join(path.name for path in paths)
+            raise Rejection(f"could not save unreadable repositories {names}: {fault}, so the worktree stays") from fault
+        return destination
 
     def kept(self, path: Path, ref: str) -> None:
         with tempfile.TemporaryDirectory() as scratch:
