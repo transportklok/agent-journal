@@ -3,7 +3,12 @@ from pathlib import Path
 
 import pytest
 
+from journal.app import App
+from journal.config import Config
 from journal.features.workers.support.carry_branch import CarryBranch
+from journal.features.workers.support.worker_branch import WorkerBranch
+from journal.features.workers.support.worker_repository import WorkerRepository
+from journal.models.worker import Worker
 from journal.repositories.setting_rows import SettingRows
 from journal.support.actor import Actor
 from journal.support.time_source import TimeSource
@@ -156,6 +161,36 @@ def test_a_carry_ref_moved_under_the_workers_branch_is_a_clash(tmp_path, carry):
     stale = git(workspace.checkout, "rev-parse", "main")
 
     assert "moved under its branch" in carry.taken_in(workspace.checkout, stale), "a tip that does not hold the carry ref is refused, never moved backwards"
+
+
+@pytest.mark.parametrize("delivered_patch", [False, True], ids=["no-worker-commit", "patch-already-upstream"])
+def test_a_worker_with_no_changes_left_to_merge_is_taken_in_without_moving_the_carry_ref(
+    tmp_path, carry, scope, monkeypatch, delivered_patch,
+):
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    start = git(workspace.checkout, "rev-parse", "main")
+    carry_tip = workspace.carried(carry, "another worker's unshipped changes\n")
+    upstream = workspace.origin_committed("the delivered text\n")
+    worker = Worker(id=1, name="Delivered", worktree=True)
+    app = App(Config(workspace.checkout, port=0))
+    app.container.instance(SettingRows, carry.settings)
+    branch = app.container.get(WorkerBranch)
+    worktree = tmp_path / "worker"
+    repository = WorkerRepository(workspace.checkout, worktree, Path("."))
+    monkeypatch.setattr(branch, "repositories", lambda worker: [repository])
+    git(workspace.checkout, "fetch", "-q", "origin")
+    git(workspace.checkout, "worktree", "add", "-qb", branch.name(worker), str(worktree), start if delivered_patch else upstream)
+    if delivered_patch:
+        (worktree / "README.md").write_text("the delivered text\n")
+        git(worktree, "commit", "-qam", "worker's patch")
+
+    with scope.environment(1):
+        assert branch.pending(worker) == [repository]
+        assert branch.merge_commit(worker) == ""
+
+    assert git(worktree, "rev-parse", "HEAD") == upstream
+    assert git(workspace.checkout, "rev-parse", carry.ref(workspace.checkout)) == carry_tip
 
 
 def test_with_carry_merges_off_the_work_merges_into_the_checkouts_head(connection, bus, scope, tmp_path):
