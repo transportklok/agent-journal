@@ -41,15 +41,21 @@ class ReviewQueue:
         waiting = len(self.workers.queued_reviews())
         if not waiting:
             return self.reviewers.idle()
-        if not self.reviewers.active():
+        provider = self.dispatch.provider(environment_id)
+        limit = self.settings.integer(WorkersOptions.REVIEWER_LIMIT)
+        busy = self.reviewers.busy()
+        if len(busy) >= limit:
+            return []
+        active = self.reviewers.active(provider)
+        if not active:
             return [self.dispatch.added(environment_id)]
-        idle = self.reviewers.idle()
-        return [*idle, *(self.dispatch.added(environment_id) for _ in range(self.added_count(waiting - len(idle))))]
+        idle = self.reviewers.idle(provider)[:limit - len(busy)]
+        return [*idle, *(self.dispatch.added(environment_id) for _ in range(self.added_count(waiting - len(idle), len(busy), len(idle))))]
 
-    def added_count(self, unserved: int) -> int:
+    def added_count(self, unserved: int, busy_count: int, idle_count: int) -> int:
         if not self.settings.option(WorkersOptions.AUTO_DISPATCH):
             return 0
-        return max(0, min(unserved, self.settings.integer(WorkersOptions.REVIEWER_LIMIT) - len(self.reviewers.active())))
+        return max(0, min(unserved, self.settings.integer(WorkersOptions.REVIEWER_LIMIT) - busy_count - idle_count))
 
     def assign_review(self, worker: Worker, reviewer: Reviewer) -> None:
         task = self.tasks.find(self.tasks.holder_task_ids(Ref.build(worker))[0])

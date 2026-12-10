@@ -31,7 +31,8 @@ class ReviewerCommand(Command):
         if not self.routing.is_enabled():
             raise Rejection("the reviewer is off: turn the Reviewer switch on, in orchestrator mode, first")
         limit = self.settings.integer(WorkersOptions.REVIEWER_LIMIT)
-        if len(self.reviewers.active()) >= limit:
+        provider = self.dispatch.provider(self.scope.id)
+        if len(self.reviewers.busy()) + len(self.reviewers.idle(provider)) >= limit:
             raise Rejection(f"{limit} reviewers are out, the limit workers.reviewers_most sets; {self.standing()}")
         added = self.dispatch.added(self.scope.id)
         self.queue.assigned(self.scope.id)
