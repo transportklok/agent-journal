@@ -67,6 +67,10 @@ class CarryBranch:
         """The full shas of the commits recorded as superseded."""
         return frozenset(line.split()[1] for line in self.git("notes", f"--ref={SETTLED_NOTES}", "list", cwd=checkout).stdout.splitlines())
 
+    def holds(self, checkout: Path, commit: str) -> bool:
+        """Whether commit lies on the checkout's line: its HEAD, the ref its work merges into or origin's copy of its branch, any of which may run ahead of the others."""
+        return any(self.is_ancestor(checkout, commit, line) for line in dict.fromkeys(("HEAD", self.target(checkout), self.origin(checkout))))
+
     def origin(self, checkout: Path) -> str:
         """origin's copy of the checkout's branch as last fetched."""
         return f"refs/remotes/{REMOTE}/{self.git('rev-parse', '--abbrev-ref', 'HEAD', cwd=checkout).stdout.strip()}"

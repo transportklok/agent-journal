@@ -302,3 +302,25 @@ def test_settling_what_is_no_commit_is_refused(tmp_path, carry):
     workspace = Workspace(tmp_path)
 
     assert "is no commit" in carry.settle(workspace.checkout, "0123456789abcdef", "superseded by #564")
+
+
+def test_a_commit_origin_merged_lies_on_the_checkouts_line_though_its_head_lags_behind(tmp_path, carry):
+    workspace = Workspace(tmp_path)
+    head = git(workspace.checkout, "rev-parse", "HEAD")
+    merged = workspace.origin_committed("merged on origin\n")
+    git(workspace.checkout, "fetch", "-q", "origin")
+
+    assert git(workspace.checkout, "rev-parse", "HEAD") == head
+    assert carry.holds(workspace.checkout, merged)
+
+
+def test_a_commit_of_another_branch_lies_off_the_checkouts_line(tmp_path, carry):
+    workspace = Workspace(tmp_path)
+    git(workspace.checkout, "checkout", "-q", "-b", "feature/other")
+    (workspace.checkout / "other.txt").write_text("other\n")
+    git(workspace.checkout, "add", "other.txt")
+    git(workspace.checkout, "commit", "-qm", "other")
+    other = git(workspace.checkout, "rev-parse", "HEAD")
+    git(workspace.checkout, "checkout", "-q", "main")
+
+    assert not carry.holds(workspace.checkout, other)
