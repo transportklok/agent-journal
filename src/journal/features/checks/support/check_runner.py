@@ -10,7 +10,7 @@ from pathlib import Path
 
 from journal.support.timeout import Timeout
 from journal.config import Config
-from journal.features.checks.support.check_output import CheckOutput
+from journal.features.checks.support.check_output import OutputReader
 from journal.features.checks.support.finished_run import FinishedRun
 from journal.support.actor import Actor
 from journal.models.check import RUN_LIMIT_SECONDS, Check
@@ -90,11 +90,12 @@ class CheckRunner:
     def executed(self, check: Check, process: subprocess.Popen, started: float, actor: Actor) -> FinishedRun:
         late = threading.Timer(RUN_LIMIT_SECONDS, os.killpg, (process.pid, signal.SIGKILL))
         late.start()
-        output_text, saved = [], self.time_source.seconds()
+        output_text, saved, reader = [], self.time_source.seconds(), OutputReader()
         for line in process.stdout:
             output_text.append(line)
+            reader.read(line)
             if Timeout.seconds(INTERVAL_SECONDS).started(saved).is_elapsed(self.time_source.seconds()):
-                self.progressed(check, started, replace(CheckOutput.progress("".join(output_text), started), process=process.pid), actor)
+                self.progressed(check, started, replace(reader.progress(started), process=process.pid), actor)
                 saved = self.time_source.seconds()
         code = process.wait()
         late.cancel()
