@@ -8386,3 +8386,27 @@ def test_a_subagent_unheard_for_six_hours_is_ended_and_one_heard_lately_is_left(
     assert researchers() == [], "unheard for six hours, it is ended"
     with app.container.get(Scope).environment(MAIN):
         assert [a.state for a in agents.selected_globally(agents.query().filter(role=AgentRole.SUBAGENT))] == [ENDED_STATE]
+
+
+def test_a_stale_subagent_whose_end_cannot_be_told_does_not_stop_the_others_from_ending(app: App, monkeypatch):
+    """10 Dec: one stale subagent whose dispatcher's row was gone raised MissingRow and the sweep ended no other row."""
+    import time as timing
+    from journal.features.health.jobs.stale_researcher_close import STALE_HOURS, StaleResearcherClose
+    from journal.hooks.support.researcher_hooks import ResearcherHooks
+    from journal.repositories.agents import Agents
+    from journal.support.agent_role import AgentRole
+    from journal.support.missing_row import MissingRow
+    hook(app, "SessionStart")
+    hook(app, "SubagentStart", agent_id="a1", agent_type="Explore")
+    hook(app, "SubagentStart", agent_id="a2", agent_type="Explore")
+    agents = app.container.get(Agents)
+    researchers = lambda: [a for a in agents.unended() if a.role == AgentRole.SUBAGENT]
+    original, calls = ResearcherHooks.closed, []
+    def closed(self, agent):
+        calls.append(agent.row_id)
+        if len(calls) == 1:
+            raise MissingRow("agents", "gone")
+        original(self, agent)
+    monkeypatch.setattr(ResearcherHooks, "closed", closed)
+    app.container.get(StaleResearcherClose).tick(timing.time() + STALE_HOURS * 3600 + 60)
+    assert len(calls) == 2 and len(researchers()) == 1, "the first could not be told and stays; the second is ended all the same"

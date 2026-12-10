@@ -3,6 +3,7 @@ from journal.hooks.support.researcher_hooks import ResearcherHooks
 from journal.repositories.agents import Agents
 from journal.repositories.scope import Scope
 from journal.support.agent_role import AgentRole
+from journal.support.missing_row import MissingRow
 
 # a subagent that has not been heard from for this long lost its end (its session died with a journal or container restart)
 STALE_HOURS = 6
@@ -23,4 +24,11 @@ class StaleResearcherClose(Job):
         for agent in self.agents.unended():
             if agent.role == AgentRole.SUBAGENT and time - agent.update_time.timestamp() > STALE_HOURS * 3600:
                 with self.scope.environment(agent.environment_id):
-                    self.researchers.closed(agent)
+                    self.closed(agent)
+
+    def closed(self, agent) -> None:
+        """One row whose end cannot be told to a listener (its dispatcher's row gone, as on 10 Dec) does not stop the others."""
+        try:
+            self.researchers.closed(agent)
+        except MissingRow:
+            pass
