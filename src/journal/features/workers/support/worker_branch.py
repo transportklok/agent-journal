@@ -104,7 +104,8 @@ class WorkerBranch:
         if self.git("rev-parse", "--verify", "-q", own, cwd=checkout).returncode == 0:
             bases = self.config.home / BASES / name
             held = sorted(path for path in bases.iterdir() if (path / ".git").exists()) if bases.is_dir() else []
-            tips = (own, *self.worktree_tips(self.folder(worker) / name))
+            tip = self.git("rev-parse", own, cwd=checkout).stdout.strip()
+            tips = (self.created_from(checkout, own) or tip, *(moved for moved in self.worktree_tips(self.folder(worker) / name) if moved != tip))
             return next((base for base in held if any(self.is_cut_from(tip, base, checkout) for tip in tips)), checkout)
         for branch in self.brief_branches(worker.brief or "", name):
             base = self.base_checkout(checkout, name, branch)
@@ -538,8 +539,13 @@ class WorkerBranch:
         recorded = self.git("rev-parse", "--verify", "-q", f"{BASES_REF}/{branch}^{{commit}}", cwd=repository.worktree)
         if recorded.returncode == 0:
             return (recorded.stdout.strip(),)
-        reflog = self.git("reflog", "show", "--format=%H %gs", f"refs/heads/{branch}", cwd=repository.worktree).stdout.splitlines()
-        return tuple(line.split(" ", 1)[0] for line in reflog[-1:] if line.split(" ", 1)[-1].startswith("branch: Created from"))
+        cut = self.created_from(repository.worktree, f"refs/heads/{branch}")
+        return (cut,) if cut else ()
+
+    def created_from(self, folder: Path, ref: str) -> str:
+        """The commit the branch ref was created at, by its oldest reflog entry, or empty when its reflog no longer says."""
+        reflog = self.git("reflog", "show", "--format=%H %gs", ref, cwd=folder).stdout.splitlines()
+        return next((line.split(" ", 1)[0] for line in reflog[-1:] if line.split(" ", 1)[-1].startswith("branch: Created from")), "")
 
     def unresolved_conflicts(self, repository: WorkerRepository) -> str:
         return ", ".join(repository.path(path) for path in self.conflicts(repository.worktree).split(", ") if path and self.has_conflict_markers(repository.worktree / path))
