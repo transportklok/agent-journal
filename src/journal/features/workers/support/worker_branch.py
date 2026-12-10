@@ -171,9 +171,9 @@ class WorkerBranch:
         return (head,) if head else ()
 
     def is_cut_from(self, own: str, base: Path, checkout: Path) -> bool:
-        """Whether the worker's branch was cut from the base checkout's branch: where the two meet lies beyond the project's checkout. A worker cut from the project's checkout before its brief named a branch meets the base inside it, so it keeps merging there and never pours the project's branch into the base."""
+        """Whether the worker's branch was cut from the base checkout's branch: where the two meet lies beyond the project's line. A worker cut from the project's checkout before its brief named a branch meets the base inside it, so it keeps merging there and never pours the project's branch into the base. The line is the carry ref and origin's branch as well as the checkout's HEAD, since a checkout's HEAD may lag behind both."""
         fork = self.git("merge-base", own, "HEAD", cwd=base).stdout.strip()
-        return bool(fork) and self.git("merge-base", "--is-ancestor", fork, "HEAD", cwd=checkout).returncode != 0
+        return bool(fork) and not self.carry.holds(checkout, fork)
 
     def base_checkout(self, checkout: Path, name: str, branch: str) -> Path | None:
         path = self.config.home / BASES / name / branch.replace("/", "--")
