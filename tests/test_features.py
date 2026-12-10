@@ -8365,3 +8365,24 @@ def test_task_list_pages_through_the_tasks_of_one_state(tmp_path, monkeypatch):
     newest = console.run(["task", "list", "--state", "blocked", "--limit", "1"], AGENT)
     assert "Task 2" in newest.text
     assert console.run(["task", "list", "--state", "blocked", "--limit", "0"], AGENT).code != 0
+
+
+def test_a_subagent_unheard_for_six_hours_is_ended_and_one_heard_lately_is_left(app: App):
+    """10 Dec: 364 subagent rows whose end was lost to restarts stayed unended for weeks and every unended-agents read built them."""
+    import time as timing
+    from journal.features.health.jobs.stale_researcher_close import STALE_HOURS, StaleResearcherClose
+    from journal.models.agent import ENDED_STATE
+    from journal.repositories.agents import Agents
+    from journal.support.agent_role import AgentRole
+    hook(app, "SessionStart")
+    hook(app, "SubagentStart", agent_id="a1", agent_type="Explore")
+    agents = app.container.get(Agents)
+    researchers = lambda: [a for a in agents.unended() if a.role == AgentRole.SUBAGENT]
+    assert len(researchers()) == 1, "the subagent has a row of its own, not ended"
+    job = app.container.get(StaleResearcherClose)
+    job.tick(timing.time() + 60)
+    assert len(researchers()) == 1, "heard from a minute ago, it stays"
+    job.tick(timing.time() + STALE_HOURS * 3600 + 60)
+    assert researchers() == [], "unheard for six hours, it is ended"
+    with app.container.get(Scope).environment(MAIN):
+        assert [a.state for a in agents.selected_globally(agents.query().filter(role=AgentRole.SUBAGENT))] == [ENDED_STATE]
