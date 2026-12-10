@@ -191,6 +191,31 @@ def test_a_check_starts_its_process_outside_the_write_lock(app, monkeypatch):
     assert checks.find(1).verdict() == "passed"
 
 
+def test_a_row_event_saved_inside_a_wider_transaction_reaches_the_agents_once_it_commits_and_never_if_it_rolls_back(app, monkeypatch):
+    from journal.db.connection import Connection
+    from journal.engine.row_event_delivery import RowEventDelivery
+    from journal.events.rows.check_run_changed import CheckRunChanged
+    from journal.models.check import Check
+    from journal.repositories.checks import Checks
+    from journal.support.actor import Actor
+    checks, connection = app.container.get(Checks), app.container.get(Connection)
+    check = checks.save(Check(title="Held", command="true"), Actor.system())
+    heard, delivered = [], RowEventDelivery.handle
+    monkeypatch.setattr(RowEventDelivery, "handle", lambda self, event: heard.append((type(event), connection._writing._is_owned())) or delivered(self, event))
+    with checks.writing():
+        checks.rewritten(checks.find(check.row_id), Actor.system(), lambda row: row.started(1.0, 0))
+        assert heard == [], "no agent is asked while the write that names the event still holds the lock"
+    assert heard == [(CheckRunChanged, False)], "the agents hear the started run once the outer transaction commits, the lock let go"
+    heard.clear()
+    try:
+        with checks.writing():
+            checks.rewritten(checks.find(check.row_id), Actor.system(), lambda row: row.started(2.0, 0))
+            raise RuntimeError("rolled back")
+    except RuntimeError:
+        pass
+    assert heard == [], "a write rolled back tells no agent of a run that never was"
+
+
 def test_a_done_or_cancelled_task_deletes_the_check_its_block_made_and_a_new_gate_runs_every_ten_minutes(app):
     from journal.features.tasks.support.waits import GATE_MINUTES
     from journal.repositories.checks import Checks
