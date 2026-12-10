@@ -38,6 +38,10 @@ class VerifierDispatch:
 
     def dispatch_when_available(self, target: Scoped, brief: str, pending: Callable[[], bool], requested_model: str | None = None) -> Verifier | None:
         with self.waiting_lock(target.environment_id):
+            queued = self.waiting.get(target.environment_id)
+            if queued:
+                queued.append((target, brief, requested_model, pending))
+                return None
             provider = self.provider(target.environment_id)
             model = requested_model or self.general_model(provider)
             if len(self.verifiers.busy()) >= self.settings.integer(WorkersOptions.VERIFIER_LIMIT):

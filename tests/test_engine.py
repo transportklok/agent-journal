@@ -2094,6 +2094,34 @@ def test_verifier_release_keeps_queued_work_in_order_while_capacity_is_still_ful
     assert [entry[1] for entry in dispatch.waiting[1]] == ["second queued"], "the second verdict waits for capacity"
 
 
+def test_a_new_verifier_arrival_cannot_overtake_the_queue_before_its_release_callback():
+    from types import SimpleNamespace
+    from journal.features.verification.support.verifier_dispatch import VerifierDispatch
+    from journal.models.verifier import Verifier
+    busy = [Verifier(environment_id=1, name="first", provider="claude", model="sonnet", state="verifying")]
+    verifiers = SimpleNamespace(idle=lambda provider, model: [], busy=lambda: busy)
+    dispatch = VerifierDispatch(verifiers, None, None, SimpleNamespace(default=lambda: SimpleNamespace(name="claude")), SimpleNamespace(strongest=lambda provider, role: "sonnet"), SimpleNamespace(integer=lambda option: 1), SimpleNamespace(orchestrator_provider=lambda environment_id: "claude"))
+    launched = []
+
+    def judging(verifier, target, resume):
+        launched.append(verifier.brief)
+        busy.append(verifier)
+        return verifier
+
+    dispatch.judging = judging
+    target = SimpleNamespace(environment_id=1)
+    dispatch.sent(target, "older request", lambda: True)
+    busy.clear()
+
+    new_arrival = dispatch.sent(target, "new arrival", lambda: True)
+
+    assert new_arrival is None and launched == [], "new work waits even after capacity frees before the older release callback"
+    assert [entry[1] for entry in dispatch.waiting[1]] == ["older request", "new arrival"], "the older request remains first"
+    dispatch.released(1)
+
+    assert launched == ["older request"] and [entry[1] for entry in dispatch.waiting[1]] == ["new arrival"], "the release callback starts the older request before the arrival"
+
+
 def test_reviewers_use_the_environment_provider_and_keep_existing_sessions_on_their_provider():
     from types import SimpleNamespace
     from journal.features.reviewing.support.reviewer_dispatch import ReviewerDispatch

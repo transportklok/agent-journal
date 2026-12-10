@@ -4329,19 +4329,35 @@ def test_a_workers_agent_row_is_never_the_main_agent_and_ends_with_its_process(a
         assert agents.session_agent("w-1").state == "ended" and agents.session_agent("w-2").state != "ended", "a worker's row ends with its process, and no other"
 
 
-def test_orchestrator_provider_uses_the_latest_persisted_main_session_per_environment(app: App):
+def test_orchestrator_provider_survives_an_app_restart_with_multiple_environment_sessions(tmp_path: Path):
     from journal.engine.support.session_agents import SessionAgents
+    from journal.models.agent import Agent
     from journal.repositories.agents import Agents
-    hook(app, "SessionStart")
-    agents = app.container.get(Agents)
-    app.container.get(SessionAgents).agent("codex-session", 1, "codex")
-    with app.container.get(Scope).environment(2):
-        app.container.get(SessionAgents).agent("other-env-session", 2, "claude")
+    from journal.repositories.environments import Environments
+    first = main_journal(Config(tmp_path, port=0))
+    first.runtime().start()
+    environments = first.container.get(Environments)
+    other_environment = environments.ensure("other")
+    agents = first.container.get(Agents)
+    with first.container.get(Scope).environment(MAIN):
+        agents.save(Agent(environment_id=MAIN, session="claude-old", provider="claude"), Actor.system())
+        agents.save(Agent(environment_id=MAIN, session="claude-current", provider="claude"), Actor.system())
+        first.container.get(SessionAgents).agent("codex-current", MAIN, "codex")
+    with first.container.get(Scope).environment(other_environment.id):
+        first.container.get(SessionAgents).agent("other-claude", other_environment.id, "claude")
+    first.runtime().stop()
 
-    assert agents.orchestrator_provider(1) == "codex", "a persisted provider switch selects the latest active main session"
-    assert agents.orchestrator_provider(2) == "claude", "another environment keeps its own active main provider"
-    main = agents.main_scoped(1)[0]
-    assert main.session == "codex-session" and main.provider == "codex" and "claude:s1" in main.previous_sessions, "the takeover updates the persisted main row across a restart"
+    reopened = main_journal(Config(tmp_path, port=0))
+    reopened.runtime().start()
+    try:
+        agents = reopened.container.get(Agents)
+        with reopened.container.get(Scope).environment(MAIN):
+            mains = agents.main_scoped(MAIN)
+            assert len(mains) == 2 and agents.orchestrator_provider(MAIN) == "codex", "the provider switch survives reopening and wins among persisted main rows"
+        with reopened.container.get(Scope).environment(other_environment.id):
+            assert agents.orchestrator_provider(other_environment.id) == "claude", "the reopened journal keeps the other environment's provider"
+    finally:
+        reopened.runtime().stop()
 
 
 def test_every_caller_names_its_kind_and_a_subagent_is_told_by_its_agents_session(app: App):
