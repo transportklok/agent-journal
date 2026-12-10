@@ -1940,12 +1940,13 @@ def test_the_review_queue_gets_its_first_reviewer_itself_and_the_orchestrator_ad
     from journal.features.reviewing.support.review_queue import ReviewQueue
     from journal.support.rejection import Rejection
     added = []
-    dispatch = SimpleNamespace(added=lambda environment_id: added.append(environment_id) or SimpleNamespace(id=len(added)))
-    queue = lambda waiting, idle, out, journal_dispatches=False: ReviewQueue(SimpleNamespace(queued_reviews=lambda: list(range(waiting))), SimpleNamespace(idle=lambda: list(idle), active=lambda: list(out)), None, None, None, dispatch, None, SimpleNamespace(option=lambda option: journal_dispatches, integer=lambda option: 3), TimeSource())
+    dispatch = SimpleNamespace(added=lambda environment_id: added.append(environment_id) or SimpleNamespace(id=len(added)), provider=lambda environment_id: "claude", model=lambda provider: "sonnet")
+    reviewer = lambda name: SimpleNamespace(name=name, provider="claude", model="sonnet")
+    queue = lambda waiting, idle, out, journal_dispatches=False: ReviewQueue(SimpleNamespace(queued_reviews=lambda: list(range(waiting))), SimpleNamespace(idle=lambda provider=None: [reviewer(name) for name in idle], active=lambda provider=None: [reviewer(name) for name in out], busy=lambda: [reviewer(name) for name in out]), None, None, None, dispatch, None, SimpleNamespace(option=lambda option: journal_dispatches, integer=lambda option: 3), TimeSource())
     assert len(queue(3, [], []).free_reviewers(1)) == 1, "a queue with no reviewer gets its first"
     assert queue(3, [], ["a"]).free_reviewers(1) == [], "and never a second by itself"
     assert len(queue(3, [], ["a"], journal_dispatches=True).free_reviewers(1)) == 2, "with the journal dispatching, one more for each review past the idle reviewers, up to the most"
-    command = lambda out: ReviewerCommand(SimpleNamespace(active=lambda: list(out)), SimpleNamespace(queued_reviews=lambda: []), dispatch, SimpleNamespace(assigned=lambda environment_id: None), SimpleNamespace(is_enabled=lambda: True), SimpleNamespace(id=1), SimpleNamespace(integer=lambda option: 2))
+    command = lambda out: ReviewerCommand(SimpleNamespace(active=lambda provider=None: list(out), idle=lambda provider=None: [], busy=lambda: list(out)), SimpleNamespace(queued_reviews=lambda: []), dispatch, SimpleNamespace(assigned=lambda environment_id: None), SimpleNamespace(is_enabled=lambda: True), SimpleNamespace(id=1), SimpleNamespace(integer=lambda option: 2))
     assert command(["a"]).add(None, None) == 0, "the orchestrator adds a second"
     try:
         command(["a", "b"]).add(None, None)
@@ -1960,17 +1961,243 @@ def test_a_verdict_wanted_past_the_most_verifiers_waits_for_one_to_come_free():
     from journal.features.verification.support.verifier_dispatch import VerifierDispatch
     from journal.models.verifier import Verifier
     sent = []
-    verifiers = SimpleNamespace(idle=lambda: [v for v in rows if v.state == "judged"], working=lambda: rows)
+    verifiers = SimpleNamespace(idle=lambda provider, model: [v for v in rows if v.state == "judged" and v.pid == 0 and v.provider == provider and v.model == model][:1], busy=lambda: [v for v in rows if v.state == "verifying" or (v.state == "judged" and v.pid > 0)])
     rows: list = []
     runner = SimpleNamespace(start=lambda verifier, resume: sent.append((verifier.brief, resume)) or verifier)
-    dispatch = VerifierDispatch(verifiers, None, runner, SimpleNamespace(default=lambda: SimpleNamespace(name="claude")), None, SimpleNamespace(integer=lambda option: 1))
+    dispatch = VerifierDispatch(verifiers, None, runner, SimpleNamespace(default=lambda: SimpleNamespace(name="claude")), None, SimpleNamespace(integer=lambda option: 1), SimpleNamespace(orchestrator_provider=lambda environment_id: None))
     dispatch.judging = lambda verifier, target, resume: (rows.append(verifier), runner.start(verifier, resume))[1]
     target = SimpleNamespace(environment_id=1)
     first = dispatch.dispatched_with(target, "one", "sonnet", lambda: True)
     assert first is not None and dispatch.dispatched_with(target, "two", "sonnet", lambda: True) is None and len(dispatch.waiting) == 1, "past the most the verdict waits"
     rows[0] = rows[0].judged()
-    dispatch.released()
-    assert dispatch.waiting == [] and [brief for brief, _ in sent] == ["one", "two"], "once one is free the waiting verdict goes to it"
+    dispatch.released(1)
+    assert dispatch.waiting.get(1, []) == [] and [brief for brief, _ in sent] == ["one", "two"], "once one is free the waiting verdict goes to it"
+
+
+def test_a_verifier_uses_the_current_provider_for_its_environment_after_a_switch():
+    from types import SimpleNamespace
+    from journal.features.verification.support.verifier_dispatch import VerifierDispatch
+    from journal.models.verifier import Verifier
+    rows = [Verifier(environment_id=1, name="old", provider="claude", model="sonnet", session="old-session", state="judged")]
+    verifiers = SimpleNamespace(idle=lambda provider, model: [verifier for verifier in rows if verifier.provider == provider and verifier.model == model and verifier.pid == 0], busy=lambda: [])
+    dispatch = VerifierDispatch(verifiers, None, None, SimpleNamespace(default=lambda: SimpleNamespace(name="claude")), SimpleNamespace(strongest=lambda provider, role: "sonnet"), SimpleNamespace(integer=lambda option: 1), SimpleNamespace(orchestrator_provider=lambda environment_id: "codex"))
+    dispatch.judging = lambda verifier, target, resume: verifier
+
+    created = dispatch.sent(SimpleNamespace(environment_id=1), "new evidence", lambda: True)
+
+    assert created is not rows[0] and created.provider == "codex" and created.model == "sonnet", "a switched orchestrator gets a new verifier on its provider"
+    assert rows[0].provider == "claude" and rows[0].session == "old-session", "an already-started verifier keeps its provider and session"
+
+
+def test_verifiers_resolve_the_orchestrator_provider_independently_per_environment():
+    from types import SimpleNamespace
+    from journal.features.verification.support.verifier_dispatch import VerifierDispatch
+    verifiers = SimpleNamespace(idle=lambda provider, model: [], busy=lambda: [])
+    providers = SimpleNamespace(default=lambda: SimpleNamespace(name="claude"))
+    allowed = SimpleNamespace(strongest=lambda provider, role: f"{provider}-model")
+    agents = SimpleNamespace(orchestrator_provider=lambda environment_id: {1: "codex", 2: "claude"}[environment_id])
+    dispatch = VerifierDispatch(verifiers, None, None, providers, allowed, SimpleNamespace(integer=lambda option: 1), agents)
+    dispatch.judging = lambda verifier, target, resume: verifier
+
+    codex = dispatch.sent(SimpleNamespace(environment_id=1), "one", lambda: True)
+    claude = dispatch.sent(SimpleNamespace(environment_id=2), "two", lambda: True)
+
+    assert (codex.provider, codex.model) == ("codex", "codex-model"), "environment one uses its Codex orchestrator"
+    assert (claude.provider, claude.model) == ("claude", "claude-model"), "environment two uses its Claude orchestrator"
+
+
+def test_a_queued_verifier_uses_the_provider_active_when_it_is_released():
+    from types import SimpleNamespace
+    from journal.features.verification.support.verifier_dispatch import VerifierDispatch
+    from journal.models.verifier import Verifier
+    active_provider = ["claude"]
+    busy = [Verifier(environment_id=1, name="old", provider="claude", model="sonnet", session="running", state="verifying")]
+    idle = [Verifier(environment_id=1, name="old idle", provider="claude", model="sonnet", session="old-session", state="judged")]
+    verifiers = SimpleNamespace(idle=lambda provider, model: [verifier for verifier in idle if verifier.provider == provider and verifier.model == model][:1], busy=lambda: busy)
+    agents = SimpleNamespace(orchestrator_provider=lambda environment_id: active_provider[0])
+    dispatch = VerifierDispatch(verifiers, None, None, SimpleNamespace(default=lambda: SimpleNamespace(name="claude")), SimpleNamespace(strongest=lambda provider, role: f"{provider}-model"), SimpleNamespace(integer=lambda option: 1), agents)
+    launched = []
+    dispatch.judging = lambda verifier, target, resume: launched.append((verifier, resume)) or verifier
+
+    waiting = dispatch.sent(SimpleNamespace(environment_id=1), "queued evidence", lambda: True)
+    active_provider[0] = "codex"
+    busy.clear()
+    dispatch.released(1)
+
+    assert waiting is None and len(launched) == 1, "the queued verdict launches when active capacity is released"
+    assert (launched[0][0].provider, launched[0][0].model, launched[0][1]) == ("codex", "codex-model", ""), "the new launch resolves the current provider and does not resume a mismatched idle session"
+
+
+def test_verifier_waits_at_capacity_before_resuming_a_matching_idle_session():
+    from types import SimpleNamespace
+    from journal.features.verification.support.verifier_dispatch import VerifierDispatch
+    from journal.models.verifier import Verifier
+    busy = [Verifier(environment_id=1, name="Codex", provider="codex", model="codex-model", state="verifying")]
+    idle = Verifier(environment_id=1, name="Claude", provider="claude", model="claude-model", session="claude-session", state="judged")
+    verifiers = SimpleNamespace(idle=lambda provider, model: [idle] if (provider, model) == (idle.provider, idle.model) else [], busy=lambda: busy)
+    dispatch = VerifierDispatch(verifiers, None, None, SimpleNamespace(default=lambda: SimpleNamespace(name="claude")), SimpleNamespace(strongest=lambda provider, role: f"{provider}-model"), SimpleNamespace(integer=lambda option: 1), SimpleNamespace(orchestrator_provider=lambda environment_id: "claude"))
+
+    result = dispatch.sent(SimpleNamespace(environment_id=1), "waiting evidence", lambda: True)
+
+    assert result is None and len(dispatch.waiting) == 1, "a compatible idle verifier does not bypass the occupied concurrency limit"
+    assert idle.session == "claude-session", "the existing idle session stays unchanged while it waits"
+
+
+def test_verifier_release_only_retries_work_in_the_releasing_environment():
+    from types import SimpleNamespace
+    from journal.features.verification.support.verifier_dispatch import VerifierDispatch
+    active_environment = [1]
+    busy = {1: [object()], 2: [object()]}
+    verifiers = SimpleNamespace(idle=lambda provider, model: [], busy=lambda: busy[active_environment[0]])
+    providers = SimpleNamespace(default=lambda: SimpleNamespace(name="claude"))
+    agents = SimpleNamespace(orchestrator_provider=lambda environment_id: {1: "claude", 2: "codex"}[environment_id])
+    dispatch = VerifierDispatch(verifiers, None, None, providers, SimpleNamespace(strongest=lambda provider, role: provider), SimpleNamespace(integer=lambda option: 1), agents)
+    launched = []
+    dispatch.judging = lambda verifier, target, resume: launched.append((target.environment_id, verifier.provider)) or verifier
+
+    for environment_id in (1, 2):
+        active_environment[0] = environment_id
+        assert dispatch.sent(SimpleNamespace(environment_id=environment_id), "evidence", lambda: True) is None
+    busy[2].clear()
+    active_environment[0] = 2
+    dispatch.released(2)
+
+    assert launched == [(2, "codex")], "environment two releases only its own queued verifier"
+    assert list(dispatch.waiting) == [1], "environment one's queue remains pending"
+
+
+def test_verifier_release_keeps_queued_work_in_order_while_capacity_is_still_full():
+    from types import SimpleNamespace
+    from journal.features.verification.support.verifier_dispatch import VerifierDispatch
+    from journal.models.verifier import Verifier
+    busy = [Verifier(environment_id=1, name="first", provider="claude", model="sonnet", state="verifying")]
+    verifiers = SimpleNamespace(idle=lambda provider, model: [], busy=lambda: busy)
+    dispatch = VerifierDispatch(verifiers, None, None, SimpleNamespace(default=lambda: SimpleNamespace(name="claude")), SimpleNamespace(strongest=lambda provider, role: "sonnet"), SimpleNamespace(integer=lambda option: 1), SimpleNamespace(orchestrator_provider=lambda environment_id: "claude"))
+    launched = []
+
+    def judging(verifier, target, resume):
+        launched.append(verifier.brief)
+        busy.append(verifier)
+        return verifier
+
+    dispatch.judging = judging
+    target = SimpleNamespace(environment_id=1)
+    dispatch.sent(target, "first queued", lambda: True)
+    dispatch.sent(target, "second queued", lambda: True)
+
+    dispatch.released(1)
+    assert [entry[1] for entry in dispatch.waiting[1]] == ["first queued", "second queued"], "a premature release leaves queued work in FIFO order"
+    busy.clear()
+    dispatch.released(1)
+
+    assert launched == ["first queued"], "the oldest queued verdict starts first"
+    assert [entry[1] for entry in dispatch.waiting[1]] == ["second queued"], "the second verdict waits for capacity"
+
+
+def test_a_new_verifier_arrival_cannot_overtake_the_queue_before_its_release_callback():
+    from types import SimpleNamespace
+    from journal.features.verification.support.verifier_dispatch import VerifierDispatch
+    from journal.models.verifier import Verifier
+    busy = [Verifier(environment_id=1, name="first", provider="claude", model="sonnet", state="verifying")]
+    verifiers = SimpleNamespace(idle=lambda provider, model: [], busy=lambda: busy)
+    dispatch = VerifierDispatch(verifiers, None, None, SimpleNamespace(default=lambda: SimpleNamespace(name="claude")), SimpleNamespace(strongest=lambda provider, role: "sonnet"), SimpleNamespace(integer=lambda option: 1), SimpleNamespace(orchestrator_provider=lambda environment_id: "claude"))
+    launched = []
+
+    def judging(verifier, target, resume):
+        launched.append(verifier.brief)
+        busy.append(verifier)
+        return verifier
+
+    dispatch.judging = judging
+    target = SimpleNamespace(environment_id=1)
+    dispatch.sent(target, "older request", lambda: True)
+    busy.clear()
+
+    new_arrival = dispatch.sent(target, "new arrival", lambda: True)
+
+    assert new_arrival is None and launched == [], "new work waits even after capacity frees before the older release callback"
+    assert [entry[1] for entry in dispatch.waiting[1]] == ["older request", "new arrival"], "the older request remains first"
+    dispatch.released(1)
+
+    assert launched == ["older request"] and [entry[1] for entry in dispatch.waiting[1]] == ["new arrival"], "the release callback starts the older request before the arrival"
+
+
+def test_reviewers_use_the_environment_provider_and_keep_existing_sessions_on_their_provider():
+    from types import SimpleNamespace
+    from journal.features.reviewing.support.reviewer_dispatch import ReviewerDispatch
+    from journal.models.reviewer import Reviewer
+    from journal.models.reviewer_state import ReviewerState
+    saved = []
+    reviewers = SimpleNamespace(save=lambda reviewer, actor: saved.append(reviewer) or reviewer)
+    providers = SimpleNamespace(default=lambda: SimpleNamespace(name="claude"))
+    allowed = SimpleNamespace(strongest=lambda provider, role: f"{provider}-model")
+    agents = SimpleNamespace(orchestrator_provider=lambda environment_id: {1: "codex", 2: "claude"}[environment_id])
+    dispatch = ReviewerDispatch(reviewers, SimpleNamespace(linked=lambda *args: None), SimpleNamespace(start=lambda reviewer, session: reviewer), providers, allowed, agents)
+
+    created = dispatch.added(1)
+    existing = Reviewer(environment_id=1, name="Juran", provider="claude", model="claude-model", session="existing-session", state=ReviewerState.REVIEWED)
+    reviewing = dispatch.sent(existing, SimpleNamespace(), "review evidence")
+
+    assert (created.provider, created.model) == ("codex", "codex-model"), "a new reviewer follows the current environment orchestrator"
+    assert (reviewing.provider, reviewing.model, reviewing.session) == ("claude", "claude-model", "existing-session"), "an existing reviewer resumes with its saved provider and session"
+
+
+def test_reviewer_provider_selection_is_independent_between_environments():
+    from types import SimpleNamespace
+    from journal.features.reviewing.support.reviewer_dispatch import ReviewerDispatch
+    providers = SimpleNamespace(default=lambda: SimpleNamespace(name="claude"))
+    allowed = SimpleNamespace(strongest=lambda provider, role: f"{provider}-model")
+    agents = SimpleNamespace(orchestrator_provider=lambda environment_id: {1: "codex", 2: "claude"}[environment_id])
+    dispatch = ReviewerDispatch(SimpleNamespace(save=lambda reviewer, actor: reviewer), None, None, providers, allowed, agents)
+
+    codex = dispatch.added(1)
+    claude = dispatch.added(2)
+
+    assert (codex.provider, codex.model) == ("codex", "codex-model"), "environment one uses its Codex orchestrator"
+    assert (claude.provider, claude.model) == ("claude", "claude-model"), "environment two uses its Claude orchestrator"
+
+
+def test_review_queue_adds_a_current_provider_reviewer_instead_of_reusing_a_prior_provider():
+    from types import SimpleNamespace
+    from journal.features.reviewing.support.review_queue import ReviewQueue
+    prior = SimpleNamespace(provider="claude", model="claude-model")
+    created = SimpleNamespace(provider="codex", model="codex-model")
+    dispatch = SimpleNamespace(provider=lambda environment_id: "codex", model=lambda provider: "codex-model", added=lambda environment_id: created)
+    reviewers = SimpleNamespace(idle=lambda provider=None: [prior] if provider == prior.provider else [], active=lambda provider=None: [prior] if provider == prior.provider else [], busy=lambda: [])
+    queue = ReviewQueue(SimpleNamespace(queued_reviews=lambda: [1]), reviewers, None, None, None, dispatch, None, SimpleNamespace(option=lambda option: False, integer=lambda option: 1), TimeSource())
+
+    assigned = queue.free_reviewers(1)
+
+    assert assigned == [created], "new review work uses a reviewer on the current provider"
+    assert (prior.provider, prior.model) == ("claude", "claude-model"), "the prior provider's idle reviewer remains unchanged"
+
+
+def test_review_queue_counts_inflight_reviewers_on_the_prior_provider_toward_capacity():
+    from types import SimpleNamespace
+    from journal.features.reviewing.support.review_queue import ReviewQueue
+    prior = SimpleNamespace(provider="claude", model="claude-model")
+    added = []
+    dispatch = SimpleNamespace(provider=lambda environment_id: "codex", model=lambda provider: "codex-model", added=lambda environment_id: added.append(environment_id))
+    reviewers = SimpleNamespace(idle=lambda provider=None: [], active=lambda provider=None: [], busy=lambda: [prior])
+    queue = ReviewQueue(SimpleNamespace(queued_reviews=lambda: [1]), reviewers, None, None, None, dispatch, None, SimpleNamespace(option=lambda option: True, integer=lambda option: 1), TimeSource())
+
+    assigned = queue.free_reviewers(1)
+
+    assert assigned == [] and added == [], "a running reviewer on the prior provider still occupies the concurrency limit"
+
+
+def test_review_queue_limits_compatible_idle_reviewers_to_remaining_capacity():
+    from types import SimpleNamespace
+    from journal.features.reviewing.support.review_queue import ReviewQueue
+    idle = [SimpleNamespace(provider="claude", model="old-model"), SimpleNamespace(provider="claude", model="old-model")]
+    busy = [SimpleNamespace(provider="codex", model="codex-model")]
+    dispatch = SimpleNamespace(provider=lambda environment_id: "claude", model=lambda provider: "claude-model", added=lambda environment_id: None)
+    reviewers = SimpleNamespace(idle=lambda provider=None: idle if provider == "claude" else [], active=lambda provider=None: idle if provider == "claude" else [], busy=lambda: busy)
+    queue = ReviewQueue(SimpleNamespace(queued_reviews=lambda: [1, 2]), reviewers, None, None, None, dispatch, None, SimpleNamespace(option=lambda option: True, integer=lambda option: 2), TimeSource())
+
+    assigned = queue.free_reviewers(1)
+
+    assert assigned == idle[:1], "only one idle reviewer starts while one prior-provider reviewer remains in flight"
 
 
 def test_the_merger_runs_one_turn_at_a_time_in_the_order_they_were_asked_for():
