@@ -1,5 +1,6 @@
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import fields
+from functools import partial
 from datetime import datetime
 from typing import Callable, Generic, Iterable, TypeVar
 
@@ -38,7 +39,7 @@ MATCH_ROWS = 40
 
 
 class Repository(Generic[M]):
-    """Reads and writes one model's table. Every write names its actor, stamps the row with it, and tells the bus at each step: saving, creating or updating, created or updated, saved; deleting, deleted; the events a saved row names are dispatched once its write lock is let go, so the agents they reach never hold up another thread's write. A change takes the row as it was from a read the cache holds of it alone, before it reads the row by its number. While its rows are listed, it and every other repository read none but them, save a count."""
+    """Reads and writes one model's table. Every write names its actor, stamps the row with it, and tells the bus at each step: saving, creating or updating, created or updated, saved; deleting, deleted; the events a saved row names are dispatched once the outermost transaction commits, so the agents they reach never hold up another thread's write. A change takes the row as it was from a read the cache holds of it alone, before it reads the row by its number. While its rows are listed, it and every other repository read none but them, save a count."""
 
     model: type[M]
 
@@ -286,7 +287,7 @@ class Repository(Generic[M]):
 
     def dispatched(self, row: M, actor: Actor) -> M:
         for event in row.events:
-            self.bus.dispatch(self._placed_event(event, row, actor) if isinstance(event, RowEvent) else event)
+            self.connection.commit_callback(partial(self.bus.dispatch, self._placed_event(event, row, actor) if isinstance(event, RowEvent) else event))
         return row.without_events()
 
     def _placed_event(self, event: RowEvent, row: M, actor: Actor) -> RowEvent:
