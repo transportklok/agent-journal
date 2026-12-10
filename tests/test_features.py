@@ -8410,3 +8410,23 @@ def test_a_stale_subagent_whose_end_cannot_be_told_does_not_stop_the_others_from
     monkeypatch.setattr(ResearcherHooks, "closed", closed)
     app.container.get(StaleResearcherClose).tick(timing.time() + STALE_HOURS * 3600 + 60)
     assert len(calls) == 2 and len(researchers()) == 1, "the first could not be told and stays; the second is ended all the same"
+
+
+def test_a_worker_cut_from_main_and_moved_onto_a_held_base_is_judged_by_where_it_was_cut(app: App):
+    import subprocess
+    from journal.features.workers.support.worker_branch import WorkerBranch
+    from journal.models.worker import Worker
+    checkout, base = app.config.root / "platform", app.config.home / "bases" / "platform" / "feature--v2"
+    checkout.mkdir()
+    git = lambda *argv, cwd=checkout: subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=T", *argv], cwd=cwd, capture_output=True, text=True, timeout=30, check=True)
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "start")
+    git("worktree", "add", "-q", "-b", "feature/v2", str(base))
+    git("commit", "-q", "--allow-empty", "-m", "v2 work", cwd=base)
+    git("branch", "worker/5-Ada", "main")
+    git("branch", "-f", "worker/5-Ada", "feature/v2")
+    git("branch", "worker/6-Grace", "feature/v2")
+    branch = app.container.get(WorkerBranch)
+
+    assert branch.inner_checkout(Worker(id=5, name="Ada"), "platform") == checkout, "a worker cut from main and rebased onto the base by mistake goes back to main"
+    assert branch.inner_checkout(Worker(id=6, name="Grace"), "platform") == base, "a worker cut from the base keeps it"
