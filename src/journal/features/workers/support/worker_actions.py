@@ -412,18 +412,19 @@ class WorkerActions:
 
     def clear(self, n: int) -> str:
         """Keeps a retired worker's unsaved work in git and removes its worktree; refused while anything still uses the folder."""
-        worker = self.workers.find(n)
-        folder = self.branch.folder(worker)
-        if not worker.adopted:
-            raise Rejection(f"worker {n} is not retired: `journal worker complete {n}` or `journal worker discard {n}` first")
-        if not worker.worktree or not folder.is_dir():
-            raise Rejection(f"worker {n} has no worktree at {folder}")
-        users = self.users.users(folder)
-        if users:
-            raise Rejection(f"the worktree {folder} is still used by {', '.join(users[:10])}, so it stays")
-        saved = self.save.saved(worker)
-        kept = f"; its unsaved work in {', '.join(saved)} is kept as {self.save.ref(worker)}" if saved else ""
-        return self.branch.let_go(worker) + kept
+        with self.runner.lock(n):
+            worker = self.workers.find(n)
+            folder = self.branch.folder(worker)
+            if not worker.adopted:
+                raise Rejection(f"worker {n} is not retired: `journal worker complete {n}` or `journal worker discard {n}` first")
+            if not worker.worktree or not folder.is_dir():
+                raise Rejection(f"worker {n} has no worktree at {folder}")
+            users = self.users.users(folder)
+            if users:
+                raise Rejection(f"the worktree {folder} is still used by {', '.join(users[:10])}, so it stays")
+            saved = self.save.saved(worker)
+            removed = self.branch.let_go(worker)
+            return f"{removed}; {saved}" if saved else removed
 
     def retired(self, n: int, reason: str, actor: Actor) -> tuple[Worker, str]:
         with self.runner.lock(n):
