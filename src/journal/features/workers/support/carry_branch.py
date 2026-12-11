@@ -25,7 +25,12 @@ class CarryBranch:
 
     def target(self, checkout: Path) -> str:
         """The ref a worker's commits are compared with and merged into: the carry ref while carry merges are on, else the checkout's HEAD."""
-        return self.ref(checkout) if self.is_on() else "HEAD"
+        if not self.is_on():
+            return "HEAD"
+        ref = self.ref(checkout)
+        if not self.is_commit(checkout, ref):
+            self.started(checkout, ref)
+        return ref
 
     def ref(self, checkout: Path) -> str:
         return f"{CARRY_REF}/{self.git('rev-parse', '--abbrev-ref', 'HEAD', cwd=checkout).stdout.strip()}"
@@ -35,10 +40,7 @@ class CarryBranch:
         if not self.is_on():
             return ""
         ref = self.ref(checkout)
-        try:
-            remote = self.remote(checkout)
-        except subprocess.CalledProcessError:
-            remote = ""
+        remote = self.fetched(checkout)
         if not self.is_commit(checkout, ref):
             self.moved(checkout, ref, remote or "HEAD", f"start the carry branch at {remote or 'HEAD'}")
         if not remote:
@@ -55,6 +57,18 @@ class CarryBranch:
         if self.origin_merged(checkout, ref, remote):
             return ""
         return self.diverged(checkout, ref, remote)
+
+    def fetched(self, checkout: Path) -> str:
+        """Origin's copy of the checkout's branch, fetched now, or empty when there is no origin or it cannot be fetched."""
+        try:
+            return self.remote(checkout)
+        except subprocess.CalledProcessError:
+            return ""
+
+    def started(self, checkout: Path, ref: str) -> None:
+        """Create a missing carry ref at origin's copy of the checkout's branch, else at its HEAD."""
+        start = self.fetched(checkout) or "HEAD"
+        self.moved(checkout, ref, start, f"start the carry branch at {start}")
 
     def settle(self, checkout: Path, commit: str, reason: str) -> str:
         """Record a carry-only commit as superseded, so it never keeps the carry ref from origin, with the reason kept as its note under the settled notes; or say why it could not."""
