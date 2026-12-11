@@ -210,6 +210,17 @@ def test_a_new_carry_ref_starts_at_origins_branch_not_the_checkouts_head(tmp_pat
     assert git(workspace.checkout, "rev-parse", carry.ref(workspace.checkout)) == git(workspace.checkout, "rev-parse", "origin/main")
 
 
+def test_the_merge_target_creates_a_missing_carry_ref_so_a_worker_without_commits_lists_none(tmp_path, carry):
+    workspace = Workspace(tmp_path)
+    ref = carry.ref(workspace.checkout)
+    assert subprocess.run(["git", "rev-parse", "--verify", "-q", ref], cwd=workspace.checkout).returncode != 0
+
+    assert carry.target(workspace.checkout) == ref
+
+    assert git(workspace.checkout, "rev-parse", ref) == git(workspace.checkout, "rev-parse", "origin/main")
+    assert git(workspace.checkout, "log", "--format=%h", "HEAD", "--not", carry.target(workspace.checkout)) == ""
+
+
 def test_a_diverged_carry_ref_whose_patches_are_all_on_origin_moves_to_origins_tip_and_its_old_tip_is_saved(tmp_path, carry):
     workspace = Workspace(tmp_path)
     carry.refreshed(workspace.checkout)
