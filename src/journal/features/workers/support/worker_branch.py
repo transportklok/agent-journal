@@ -265,14 +265,16 @@ class WorkerBranch:
         return tuple(dict.fromkeys(path for repository in commit_repositories for path in self.repository_paths(repository, worker)))
 
     def repository_paths(self, repository: WorkerRepository, worker: Worker) -> list[str]:
-        changed = self.git("diff", "--name-status", "-M", f"{self.into(repository)}...{self.tip(repository, worker)}", cwd=repository.checkout)
+        base = self.recorded_base(repository, self.name(worker)) or (self.into(repository),)
+        changed = self.git("diff", "--name-status", "-M", f"{base[0]}...{self.tip(repository, worker)}", cwd=repository.checkout)
         return [repository.path(path) for line in changed.stdout.splitlines() for path in line.split("\t")[1:]] if changed.returncode == 0 else []
 
     def commits(self, repository: WorkerRepository, worker: Worker) -> list[str]:
         tip = self.tip(repository, worker)
         if not self.is_commit(repository, tip):
             return []
-        finished = self.git("log", "--reverse", "--format=%h %s", f"{self.into(repository)}..{tip}", cwd=repository.checkout)
+        base = self.recorded_base(repository, self.name(worker))
+        finished = self.git("log", "--reverse", "--format=%h %s", tip, "--not", self.into(repository), *base, cwd=repository.checkout)
         if finished.returncode != 0:
             raise Rejection(f"git could not list worker {worker.id}'s commits in {repository.label()}: {(finished.stderr.strip().splitlines() or ['no reason'])[-1]}")
         return [line for line in finished.stdout.splitlines() if line.strip()]
@@ -552,11 +554,11 @@ class WorkerBranch:
         return ("--onto", head, f"{own[-1]}^") if own else ("--onto", head, "HEAD")
 
     def recorded_base(self, repository: WorkerRepository, branch: str) -> tuple[str, ...]:
-        """Where the worker's branch last stood on the project's branch: the head its last rebase went onto, else the commit it was cut from, which stays its base when that branch is later reset under it."""
-        recorded = self.git("rev-parse", "--verify", "-q", f"{BASES_REF}/{branch}^{{commit}}", cwd=repository.worktree)
+        """The head the worker last rebased onto, or the commit its branch was cut from."""
+        recorded = self.git("rev-parse", "--verify", "-q", f"{BASES_REF}/{branch}^{{commit}}", cwd=repository.checkout)
         if recorded.returncode == 0:
             return (recorded.stdout.strip(),)
-        cut = self.created_from(repository.worktree, f"refs/heads/{branch}")
+        cut = self.created_from(repository.checkout, f"refs/heads/{branch}")
         return (cut,) if cut else ()
 
     def created_from(self, folder: Path, ref: str) -> str:
