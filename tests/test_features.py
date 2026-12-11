@@ -5350,6 +5350,34 @@ def test_a_clashing_carry_ref_blocks_only_a_worker_with_commits_of_its_own_in_th
         assert "cannot take in origin" in branch.rebased_onto_branch(worker_row(app)), "a worker with commits in mobile is still refused"
 
 
+@pytest.mark.parametrize("edits", [False, True], ids=["no-edits", "one-edit"])
+def test_worker_changes_exclude_origin_commits_after_a_fallback_rebase(app: App, monkeypatch, tmp_path, edits):
+    root = workspace_made(app, ())
+    origin = tmp_path / "origin"
+    assert git_run(root, "clone", "-q", str(root), str(origin)).returncode == 0
+    assert git_run(root, "remote", "add", "origin", str(origin)).returncode == 0
+    worker, folder, _ = worktree_worker(app, monkeypatch, "update the notes")
+    carry = tmp_path / "carry"
+    assert git_run(root, "worktree", "add", "--detach", str(carry), "HEAD").returncode == 0
+    carry_tip = committed(carry, "README.md", "carry's change\n")
+    carry_ref = "refs/journal/carry/main"
+    assert git_run(root, "update-ref", carry_ref, carry_tip).returncode == 0
+    committed(origin, "README.md", "origin's change\n")
+    origin_tip = committed(origin, "upstream.md", "another origin commit\n")
+    if edits:
+        committed(folder, "notes.md", "the worker's notes\n")
+
+    branch = app.container.get(WorkerBranch)
+    with app.container.get(Scope).environment(MAIN), monkeypatch.context() as patch:
+        patch.setattr(branch.carry, "is_on", lambda: True)
+        refusal = branch.rebased_onto_branch(worker)
+        assert ("cannot take in" in refusal) if edits else refusal == ""
+        assert git_run(root, "rev-parse", carry_ref).stdout.strip() == carry_tip
+        assert git_run(root, "rev-parse", f"refs/journal/worker-bases/{branch.name(worker)}").stdout.strip() == origin_tip
+        assert branch.touched(worker) == (("notes.md",) if edits else ())
+        assert branch.unmerged_count(worker) == int(edits)
+
+
 def test_commits_in_the_project_and_two_inner_repositories_each_merge_into_their_own_branch(app: App, monkeypatch):
     from journal.repositories.tasks import Tasks
     root = workspace_made(app, ("platform", "mobile"))
