@@ -10,6 +10,7 @@ from journal.config import Config
 from journal.support.request_lanes import RequestLanes
 
 SLOW_SECONDS = 1.0
+ACCEPT_SECONDS = 0.1
 SLOW_FILE = "slow-requests.log"
 
 
@@ -50,7 +51,21 @@ class HookTimings:
     def slow(self, method: str, path: str, status: int, seconds: float) -> None:
         if seconds <= SLOW_SECONDS:
             return
-        line = self.slow_line(method, path, status, seconds, time.time())
+        self._logged(self.slow_line(method, path, status, seconds, time.time()))
+
+    def connection_error(self, client: object, fault: BaseException) -> None:
+        self._logged(f"{self._stamp(time.time())} CONNECTION_ERROR client={client} fault={type(fault).__name__}: {fault}")
+
+    def accept_wait(self, seconds: float) -> None:
+        if seconds <= ACCEPT_SECONDS:
+            return
+        self._logged(f"{self._stamp(time.time())} SLOW_ACCEPT wait={self.ms(seconds)}ms in_flight={self.lanes.hooks_in_flight()} threads={threading.active_count()} busy={self.busy_names()}")
+
+    @staticmethod
+    def _stamp(at: float) -> str:
+        return datetime.fromtimestamp(at, timezone.utc).isoformat(timespec="milliseconds")
+
+    def _logged(self, line: str) -> None:
         sys.stderr.write(line + "\n")
         sys.stderr.flush()
         file = self.config.home / "runtime" / SLOW_FILE

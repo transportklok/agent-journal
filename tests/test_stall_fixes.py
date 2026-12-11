@@ -258,3 +258,19 @@ def test_a_sessions_end_stops_its_background_commands_and_ends_its_watches(app, 
         assert process.returncode == -signal.SIGKILL and not ProcessCheck.is_running(process.pid), "the ended session's background command is stopped"
         assert "the session that started it ended" in (folder / "0.out").read_text()
         assert (outputs.find(running.row_id).is_watched, outputs.find(ended.row_id).is_watched, outputs.find(other.row_id).is_watched) == (False, False, True), "its watches end, another session's stay"
+
+
+def test_the_server_listens_with_a_backlog_for_a_burst_of_hook_calls():
+    from journal.http.threading_server import ThreadingServer
+
+    assert ThreadingServer.request_queue_size >= 128
+
+
+def test_a_connection_error_and_a_slow_accept_leave_a_line(tmp_path, capsys):
+    timings = HookTimings(SimpleNamespace(home=tmp_path), RequestLanes())
+    timings.accept_wait(0.01)
+    assert capsys.readouterr().err == ""
+    timings.accept_wait(0.5)
+    timings.connection_error(("127.0.0.1", 5000), ConnectionResetError("reset"))
+    lines = capsys.readouterr().err.splitlines()
+    assert "SLOW_ACCEPT wait=500ms" in lines[0] and "CONNECTION_ERROR client=('127.0.0.1', 5000) fault=ConnectionResetError: reset" in lines[1], lines
