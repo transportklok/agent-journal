@@ -23,7 +23,8 @@ from journal.support.time_source import TimeSource
 
 FAULTS = {2: "it exited 2: it could not run", 126: "the command cannot be run", 127: "the command is not there"}
 OUTPUT_CHARACTERS = 4000
-INTERVAL_SECONDS = 1.0
+# a running check's progress is written to its row at most this often: each write takes the one write lock every hook waits on, and a run lasts minutes
+INTERVAL_SECONDS = 5.0
 
 
 class CheckRunner:
