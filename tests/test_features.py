@@ -371,6 +371,24 @@ def test_a_running_check_shows_how_far_it_is_and_keeps_its_report(app: App, tmp_
     assert row.last_report.summary == "1 sin" and row.last_report.findings[0].line == 3, "the report the check wrote is kept with its run"
 
 
+def test_a_running_check_writes_its_progress_no_more_often_than_its_interval(app: App, monkeypatch):
+    """Every progress write takes the write lock the hooks wait on, so a check streaming output writes it once per interval, never per line."""
+    from journal.features.checks.support import check_runner
+    from journal.features.checks.support.check_runner import CheckRunner
+    from journal.models.check import Check
+    from journal.repositories.checks import Checks
+    assert check_runner.INTERVAL_SECONDS >= 5.0, "a run lasts minutes: a write a second per running check crowds the hooks out of the write lock"
+    monkeypatch.setattr(check_runner, "INTERVAL_SECONDS", 0.5)
+    writes = []
+    runner = app.container.get(CheckRunner)
+    monkeypatch.setattr(CheckRunner, "progressed", lambda self, *arguments: writes.append(arguments))
+    checks = app.container.get(Checks)
+    check = checks.save(Check(title="Streams", command="true"), Actor.user(1))
+    process = runner.launched(check.with_(command="for n in 1 2 3 4 5 6 7 8 9 10 11 12; do echo $n; sleep 0.1; done"), runner.report_path(check))
+    assert runner.executed(check, process, timing.time(), Actor.user(1)).passed
+    assert 1 <= len(writes) <= 3, f"twelve lines in 1.2 s with a 0.5 s interval are two or three writes, not one per line: {len(writes)}"
+
+
 def test_the_slow_request_tools_start_switched_off_in_a_project(app: App):
     from journal.features.faults.faults_options import FaultsOptions
     assert app.container.get(SettingRows).option(FaultsOptions.DEVELOPER) is False, "the journal's own developer tools are off until a project turns the developer features on"
