@@ -8640,3 +8640,37 @@ def test_a_worker_cut_from_main_and_moved_onto_a_held_base_is_judged_by_where_it
 
     assert branch.inner_checkout(Worker(id=5, name="Ada"), "platform") == checkout, "a worker cut from main and rebased onto the base by mistake goes back to main"
     assert branch.inner_checkout(Worker(id=6, name="Grace"), "platform") == base, "a worker cut from the base keeps it"
+
+
+def test_a_verifier_that_ends_with_a_typed_model_verdict_line_has_it_run_and_an_unknown_word_is_ignored():
+    import types
+
+    from journal.events.models.updated import Updated
+    from journal.features.verification.listeners.typed_verdict import TypedVerdict
+    from journal.models.verifier import Verifier
+    from journal.models.verifier_state import VerifierState
+
+    class Entries:
+        final = ""
+
+        def final_message(self, session):
+            return self.final
+
+    class Environments:
+        def find(self, number):
+            return types.SimpleNamespace(name="main")
+
+    class Console:
+        def __init__(self):
+            self.ran = []
+
+        def run(self, words, caller):
+            self.ran.append(words)
+
+    entries, console = Entries(), Console()
+    listener = TypedVerdict(entries, Environments(), console)
+    ended = Verifier(environment_id=MAIN, session="s", state=VerifierState.ENDED)
+    for final in ('journal verdict model right "fits"', 'journal verdict model sideways "x"', 'journal verdict model yes "x"', 'journal verdict right "x"'):
+        entries.final = final
+        listener.handle(Updated(model=ended, actor=Actor.system()))
+    assert console.ran == [["verdict", "model", "right", 'fits (the verifier typed this verdict instead of running it)']], "only a known model verdict typed as the whole last message is run"
