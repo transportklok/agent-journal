@@ -1,5 +1,4 @@
 from functools import partial
-import threading
 import time
 
 from journal.support.stage_times import StageTimes
@@ -47,7 +46,7 @@ UNBOUND_SESSION = "unbound_session"
 
 
 class Receiver:
-    """Translates a hook into its agent event, records it as an entry under the hook's key, a hook sent again being answered from that entry and reaching no listener, runs the blocking listeners at once and merges their decisions into the answer, writes the answer into the entry after the reply or at the session's next hook, whichever comes first, and passes the rest to the deferred worker after the reply. A hook naming an environment that has no row is let through and recorded nowhere. A hook that does not include its environment's launch id, or that claims a worker, a verifier or a reviewer without that agent's proof, is recorded and reported, and reaches no listener; a verified worker's, verifier's or reviewer's hook is recorded and answered by the engine's listeners and those the helper's file allows, under that agent's own conduct, so none of the main agent's conduct blocks it and no recording listener posts it as the main agent's."""
+    """Translates a hook into its agent event, records it as an entry under the hook's key, a hook sent again being answered from that entry and reaching no listener, runs the blocking listeners at once and merges their decisions into the answer, and passes the rest to the deferred worker after the reply. A hook naming an environment that has no row is let through and recorded nowhere. A hook that does not include its environment's launch id, or that claims a worker, a verifier or a reviewer without that agent's proof, is recorded and reported, and reaches no listener; a verified worker's, verifier's or reviewer's hook is recorded and answered by the engine's listeners and those the helper's file allows, under that agent's own conduct, so none of the main agent's conduct blocks it and no recording listener posts it as the main agent's."""
 
     def __init__(self, environments: Environments, entries: Entries, translation: Translation, bus: Bus, deferred: ListenerQueue, scope: Scope, transcript: TranscriptTurns, seats: HookSeats, recorder: RequestTimeRecorder, launches: LaunchFiles, worker_hooks: WorkerHooks, stages: StageTimes, nudger: Nudger, checker_hooks: CheckerHooks, role_listeners: RoleListeners, time_source: TimeSource, phase: AnswerPhase, fault_log: FaultLog, settings: SettingRows, registry: Registry) -> None:
         self.time_source, self.phase, self.fault_log, self.settings, self.registry = time_source, phase, fault_log, settings, registry
@@ -56,8 +55,6 @@ class Receiver:
         self.seats, self.launches = seats, launches
         self.transcript, self.recorder = transcript, recorder
         self.worker_hooks, self.checker_hooks, self.role_listeners = worker_hooks, checker_hooks, role_listeners
-        self.pending: dict[str, dict[str, Entry]] = {}
-        self.pending_lock = threading.Lock()
 
     def receive(self, raw_hook: Hook) -> Decision:
         self.recorder.begin(self.time_source.seconds())
@@ -67,7 +64,6 @@ class Receiver:
         except MissingRow:
             return Decision()
         with self.scope.environment(environment.row_id):
-            self.flushed(hook.session)
             if self.is_resent(hook):
                 return self.resent_answer(hook)
             if not self.is_accepted(hook, environment):
@@ -87,8 +83,9 @@ class Receiver:
         with self.stages.timed("hook entry"):
             entry = self.recorded(hook, environment, event)
         decision = self._blocking(event, self.role_listeners.answer_listeners(event))
+        entry = self.answer_recorded(entry, decision, hook)
         self._defer(event)
-        self.answer_deferred(entry, decision, hook)
+        self.measure_stored(entry, hook)
         return decision
 
     def transcript_answered(self, hook: Hook, event: AgentEvent) -> None:
@@ -116,34 +113,18 @@ class Receiver:
         self.bus.dispatch(self.translation.unbound(hook, environment))
         return Decision()
 
-    def answer_deferred(self, entry: Entry, decision: Decision, hook: Hook) -> None:
-        """Merges the answer and the hook's time into its entry and writes it after the reply, or at the session's next hook, whichever comes first."""
-        answered = entry.with_merged("data", {**decision.recorded(), **self.measured(hook)})
-        with self.pending_lock:
-            self.pending.setdefault(hook.session, {})[hook.key()] = answered
-        self.deferred.add(partial(self.pending_written, hook.session, hook.key()))
+    def answer_recorded(self, entry: Entry, decision: Decision, hook: Hook) -> Entry:
+        return self.entries.save(entry.with_merged("data", decision.recorded()), Actor.agent(hook.session))
 
-    def measured(self, hook: Hook) -> dict:
+    def measure_stored(self, entry: Entry, hook: Hook) -> None:
         if not hook.started_ms:
-            return {}
+            return
         measure = HookMeasure(elapsed_ms=int(self.time_source.seconds() * 1000) - hook.started_ms, boot_wait_ms=round(hook.boot_wait_seconds * 1000))
         self.recorder.measured(HOOK, f"/hooks/{hook.hook_type.value}", measure.elapsed_ms)
-        return measure.recorded()
+        self.deferred.add(partial(self.measure_saved, entry, measure, hook.session))
 
-    def pending_written(self, session: str, key: str) -> None:
-        with self.pending_lock:
-            waiting = self.pending.get(session, {})
-            entry = waiting.pop(key, None)
-            if not waiting:
-                self.pending.pop(session, None)
-            if entry is not None:
-                self.entries.save(entry, Actor.agent(session))
-
-    def flushed(self, session: str) -> None:
-        """Writes the session's answered entries still waiting for the deferred worker, so this hook reads every earlier answer."""
-        with self.pending_lock:
-            for entry in self.pending.pop(session, {}).values():
-                self.entries.save(entry, Actor.agent(session))
+    def measure_saved(self, entry: Entry, measure: HookMeasure, session: str) -> None:
+        self.entries.save(entry.with_merged("data", measure.recorded()), Actor.agent(session))
 
     def _immediate(self, event: AgentEvent) -> None:
         for listener in self.role_listeners.answer_listeners(event):
