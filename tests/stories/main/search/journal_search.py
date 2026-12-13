@@ -40,3 +40,12 @@ def test_a_search_shows_a_limited_number_of_rows_however_many_hold_the_words(sto
     result = story.agent_runs(story.agents.subject, "search needle")
     result.expect_command_line_count(SHOWN_ROWS)
     story.expect_stack(story.agents.subject, Ready)
+
+
+@story(WorkingAgent, mode=BUILDER_MODE, subject=AgentRole.MAIN)
+def test_a_search_narrowed_to_a_model_finds_its_row_by_number(story):
+    story.agent_runs(story.agents.subject, "check create 'Lint the base repository' --command true --every 0 --brief 'lints'")
+    number = story.created_number("check")
+    result = story.agent_runs(story.agents.subject, f"search find --model check {number}")
+    result.expect_command_text("Lint the base repository")
+    story.expect_stack(story.agents.subject, Ready)
