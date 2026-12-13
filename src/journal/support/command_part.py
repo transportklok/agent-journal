@@ -1,8 +1,13 @@
+import re
 from dataclasses import dataclass
 
 from journal.support.chain import Chain
 from journal.support.classification import VERSION_CONTROL, Classification
 from journal.support.command_classifier import CommandClassifier
+
+
+# a check's gate script run by its path with plain arguments, never a chain, a redirect or a substitution
+GATE_SCRIPT = re.compile(r"^(\./)?scripts/checks/gates/[A-Za-z0-9_-]+\.sh( [A-Za-z0-9_./:=,@-]+)*$")
 
 
 @dataclass(frozen=True)
@@ -32,6 +37,10 @@ class CommandPart:
     def parsed(cls, data: dict) -> "CommandPart":
         return cls(text=data.get("text", ""), is_journal=bool(data.get("is_journal")), writes=bool(data.get("writes")), files=tuple(data.get("files", ())),
                    reads_output=bool(data.get("reads_output")), read_shape=data.get("read_shape", ""), classification=Classification.parsed(data.get("classification", {})), shape=data.get("shape", ""))
+
+    @property
+    def is_check_gate(self) -> bool:
+        return bool(GATE_SCRIPT.match(self.text)) and ".." not in self.text
 
     @property
     def is_folder_change(self) -> bool:

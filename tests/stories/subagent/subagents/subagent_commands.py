@@ -76,3 +76,25 @@ def test_a_subagent_reads_but_may_not_run_tests_builds_or_the_commandments(story
     result = story.agent_runs_in_the_shell(story.agents.subject, ".journal/plugins/code-commandments/bin/commandments-release judge --changes")
     result.expect_refused(story.agents.subject, WorkersNudges.SUBAGENT_COMMAND_REFUSAL)
     story.expect_stack(story.agents.subject, Void, Researching)
+
+
+@story(StartedSubagent, mode=BUILDER_MODE, subject=AgentRole.SUBAGENT)
+def test_a_subagent_reads_the_workers_questions_and_checks(story):
+    for line in ("worker list", "worker open", "question list", "check list"):
+        story.agent_runs(story.agents.subject, line).expect_command_passed()
+    story.expect_stack(story.agents.subject, Void, Researching)
+
+
+@story(StartedSubagent, mode=BUILDER_MODE, subject=AgentRole.SUBAGENT)
+def test_a_subagent_may_not_write_through_the_workers_questions_and_checks(story):
+    for line in ("worker send 1 'more'", "worker merge 1", "question ask 'which way?'", "question answer 1 'this'", "check run 1", "check remove 1"):
+        story.agent_runs(story.agents.subject, line).expect_command_refused()
+    story.expect_stack(story.agents.subject, Void, Researching)
+
+
+@story(StartedSubagent, mode=BUILDER_MODE, subject=AgentRole.SUBAGENT)
+def test_a_subagent_runs_a_check_gate_script_and_nothing_chained_to_it(story):
+    story.agent_runs_in_the_shell(story.agents.subject, "scripts/checks/gates/pr-merged.sh 123").expect_allowed()
+    for line in ("scripts/checks/gates/pr-merged.sh 1; rm -rf src", "scripts/checks/gates/../run pr-merged", "scripts/checks/run 1", "bash scripts/checks/gates/pr-merged.sh > out.txt"):
+        story.agent_runs_in_the_shell(story.agents.subject, line).expect_refused(story.agents.subject, WorkersNudges.SUBAGENT_COMMAND_REFUSAL)
+    story.expect_stack(story.agents.subject, Void, Researching)
