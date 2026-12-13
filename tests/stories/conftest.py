@@ -17,10 +17,12 @@ from tests.test_features import booted
 from journal.app import App
 from journal.config import Config
 from journal.providers.support.helper_runner import HelperRunner
+from journal.providers.support.helper_setup import HelperSetup
 from journal.features.workers.support.worker_runner import WorkerRunner
 from journal.models.worker import Worker
 from journal.providers.claude import Claude
 from journal.support.actor import Actor
+from journal.support.caller import ACTOR, ACTOR_TOKEN
 from tests.stories.builder.worker_steps import worker_session
 from journal.support.agent_role import AgentRole
 from journal.engine.nudge_registry import NudgeRegistry
@@ -59,7 +61,15 @@ def journal(tmp_path_factory, template_journal: Path) -> SharedJournal:
 def story_booted(root: Path, patch: pytest.MonkeyPatch) -> App:
     """The journal a story runs against: booted as the tests boot it, and a reviewer or verifier the journal sends is never started, its launch kept on the app with the variables its program would have had, its token among them, so the story plays its hooks instead; a worker's program is never started either, though a worker on Claude is given its session at launch, as the real launch gives it one."""
     launches: list[dict[str, str]] = []
-    patch.setattr(HelperRunner, "run", lambda self, helper, command, environ: launches.append(environ))
+    variables = HelperSetup.variables
+
+    def capture_launch(setup, environment, actor, token):
+        environ = variables(setup, environment, actor, token)
+        launches.append({ACTOR: environ[ACTOR], ACTOR_TOKEN: environ[ACTOR_TOKEN]})
+        return environ
+
+    patch.setattr(HelperSetup, "variables", capture_launch)
+    patch.setattr(HelperRunner, "run", lambda self, helper, command, environ: None)
     app = booted(root, patch)
     patch.setattr(WorkerRunner, "start", worker_session_given)
     app.helper_launches = launches
