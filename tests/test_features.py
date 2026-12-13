@@ -8674,3 +8674,15 @@ def test_a_verifier_that_ends_with_a_typed_model_verdict_line_has_it_run_and_an_
         entries.final = final
         listener.handle(Updated(model=ended, actor=Actor.system()))
     assert console.ran == [["verdict", "model", "right", 'fits (the verifier typed this verdict instead of running it)']], "only a known model verdict typed as the whole last message is run"
+
+
+def test_a_workers_inner_worktree_is_cut_from_origins_tip_when_the_projects_checkout_lies_behind_it(app: App, monkeypatch, tmp_path):
+    root = workspace_made(app, ("platform",))
+    git_run(tmp_path, "clone", "-q", "--bare", str(root / "platform"), str(tmp_path / "origin.git"))
+    git_run(root / "platform", "remote", "add", "origin", str(tmp_path / "origin.git"))
+    git_run(tmp_path, "clone", "-q", str(tmp_path / "origin.git"), str(tmp_path / "ahead"))
+    committed(tmp_path / "ahead", "ahead.php", "<?php // origin is ahead\n")
+    git_run(tmp_path / "ahead", "push", "-q", "origin", "HEAD")
+    _, folder, _ = worktree_worker(app, monkeypatch, "platform totals")
+    assert (folder / "platform" / "ahead.php").is_file()
+    assert not (root / "platform" / "ahead.php").exists()
