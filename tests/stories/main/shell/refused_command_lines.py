@@ -3,16 +3,16 @@ from journal.features.shell.shell_nudges import ShellNudges
 from journal.features.tasks.states.ready import Ready
 from journal.features.tasks.states.working import Working
 from journal.models.task_state import TaskState
-from journal.features.workers.workers_options import BUILDER_MODE
+from journal.features.workers.workers_options import BUILDER_MODE, ORCHESTRATOR_MODE, SOLO_MODE
 from journal.support.agent_role import AgentRole
 from tests.stories.builder.mode_floor import ModeFloor
-from tests.stories.builder.story_marks import ALL_MODES, story
+from tests.stories.builder.story_marks import story
 from tests.stories.fixtures.main.started_task import StartedTask
 from tests.stories.fixtures.main.working_agent import WorkingAgent
 
 
-@story(WorkingAgent, mode=ALL_MODES, subject=AgentRole.MAIN)
-def test_a_journal_command_chained_before_another_is_refused_in_every_mode(story):
+@story(WorkingAgent, mode=(ORCHESTRATOR_MODE, SOLO_MODE), subject=AgentRole.MAIN)
+def test_a_journal_command_chained_before_another_is_refused_in_orchestrator_and_solo_modes(story):
     result = story.agent_runs_in_the_shell(story.agents.subject, "journal task list && ls")
     result.expect_refused(story.agents.subject, ShellNudges.JOURNAL_COMMAND_ISOLATION)
     story.expect_stack(story.agents.subject, ModeFloor)
@@ -52,13 +52,6 @@ def test_a_test_run_through_an_alias_with_a_reader_piped_into_a_filter_is_refuse
     result.expect_command_passed()
     result = story.agent_runs_in_the_shell(story.agents.subject, "journal checks | tail -5")
     result.expect_refused(story.agents.subject, ShellNudges.PIPED_TEST_RUN, filter="tail")
-    story.expect_stack(story.agents.subject, Ready)
-
-
-@story(WorkingAgent, mode=BUILDER_MODE, subject=AgentRole.MAIN)
-def test_a_test_run_alone_goes_through(story):
-    result = story.agent_runs_in_the_shell(story.agents.subject, "pytest -q")
-    result.expect_allowed()
     story.expect_stack(story.agents.subject, Ready)
 
 

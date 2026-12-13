@@ -110,7 +110,10 @@ def test_a_plan_wait_is_named_in_show_list_and_the_viewer_row(story):
 
 @story(StartedTask, mode=BUILDER_MODE, subject=AgentRole.MAIN)
 def test_the_started_task_itself_can_be_blocked_and_unblocking_takes_it_up_again(story):
-    story.agent_runs(story.agents.subject, f"task block {story.tasks.started} 'waits on the designer'").expect_command_passed()
+    result = story.agent_runs(story.agents.subject, f"task block {story.tasks.started} 'waits on the designer'")
+    result.expect_command_passed()
+    result.expect_agent_not_told(story.agents.subject, TasksNudges.UNTESTED_TASK_EDITS)
+    story.expect_stack(story.agents.subject, Ready)
     story.expect_task(story.tasks.started, state=TaskState.BLOCKED)
     story.agent_runs(story.agents.subject, f"task unblock {story.tasks.started}")
     story.expect_task(story.tasks.started, state=TaskState.OPEN)
