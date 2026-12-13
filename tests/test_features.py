@@ -3955,6 +3955,28 @@ def test_a_return_after_a_send_back_is_no_first_report_and_its_load_item_is_a_re
     assert [item.is_repeat for item in worker_items] == [False, True], "the load holds both clock-outs, the second marked a repeat"
 
 
+def test_a_worker_whose_clock_out_has_answered_can_clock_out_again_at_once():
+    import time
+    from journal.features.workers.support.clock_out_run import ClockOutRun
+    from journal.features.workers.support.clock_outs_running import ClockOutsRunning
+
+    class Descheduled(ClockOutRun):
+        """A clock-out whose thread is slow to leave after it has answered."""
+
+        def run(self) -> None:
+            super().run()
+            time.sleep(0.3)
+
+    running = ClockOutsRunning()
+    first = Descheduled(lambda: 0, lambda: None, lambda reason: None)
+    assert running.answered(1, lambda: "busy", first, 5) == 0
+    assert not running.is_running(1), "a clock-out that has answered no longer holds its worker, whatever its thread is still doing"
+    second = Descheduled(lambda: 0, lambda: None, lambda reason: None)
+    assert running.answered(1, lambda: "busy", second, 5) == 0, "the worker's return after a send-back is not refused as a clock-out still running"
+    time.sleep(0.5)
+    assert not running.is_running(1)
+
+
 def test_only_a_merge_a_checked_proof_or_a_reply_clears_a_waiting_item(app: App):
     from journal.features.workers.support.load_item import LoadItem
     from journal.features.workers.support.load_items import LoadItems
