@@ -140,10 +140,11 @@ class WorkerBranch:
         return LinePair.parsed(self.settings.texts(WorkersOptions.LINE_PAIRS))
 
     def cut_tip(self, base: Path, worker: Worker) -> str:
-        """Refresh a base from origin before cutting a new worker's branch: a journal-managed base is moved up to origin's tip, and the project's own checkout, left where it is, is cut from origin's tip when it lies behind it."""
+        """Refresh a journal-managed base from origin before cutting a new worker's branch."""
         bases = self.config.home / BASES
-        managed = base.is_relative_to(bases)
-        line = base.relative_to(bases) if managed else base.name
+        if not base.is_relative_to(bases):
+            return "HEAD"
+        line = base.relative_to(bases)
         try:
             remote = self.carry.remote(base)
         except subprocess.CalledProcessError as failed:
@@ -156,8 +157,6 @@ class WorkerBranch:
         if fetched.returncode != 0:
             raise WorktreeFailure(worker.name, f"{line}: could not read the fetched tip of {remote}")
         tip = fetched.stdout.strip()
-        if not managed:
-            return tip if self.git("merge-base", "--is-ancestor", "HEAD", tip, cwd=base).returncode == 0 else "HEAD"
         self.line_brought_up(base, tip)
         if self.git("rev-parse", "HEAD", cwd=base).stdout.strip() != tip:
             raise WorktreeFailure(worker.name, f"{line}: could not move to origin at {tip}; check the base for local edits or unshipped commits")
