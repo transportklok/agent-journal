@@ -11,23 +11,33 @@ class ClockOutsRunning:
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
-        self.workers: set[int] = set()
+        self.workers: dict[int, ClockOutRun] = {}
 
     def answered(self, worker: int, refusal: Callable[[], str], run: ClockOutRun, seconds: float) -> int | None:
         with self.lock:
             busy = worker in self.workers
-            self.workers.add(worker)
+            if not busy:
+                self.workers[worker] = run
         if busy:
             raise Rejection(refusal())
         threading.Thread(target=contextvars.copy_context().run, args=(self.ran, worker, run), name=f"clock-out-{worker}", daemon=True).start()
-        return run.answer(seconds)
+        try:
+            return run.answer(seconds)
+        finally:
+            if run.ended.is_set():
+                self.finished(worker, run)
 
     def ran(self, worker: int, run: ClockOutRun) -> None:
         try:
             run.run()
         finally:
-            with self.lock:
-                self.workers.discard(worker)
+            self.finished(worker, run)
+
+    def finished(self, worker: int, run: ClockOutRun) -> None:
+        """The worker is no longer marked as clocking out, unless a later clock-out of it has taken its place."""
+        with self.lock:
+            if self.workers.get(worker) is run:
+                del self.workers[worker]
 
     def is_running(self, worker: int) -> bool:
         with self.lock:
