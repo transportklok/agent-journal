@@ -38,6 +38,10 @@ PAGE_ROWS = 100
 MATCH_ROWS = 40
 
 
+# the most digits a term may have to be read as a row number, so it fits an SQLite integer
+MAX_NUMBER_DIGITS = 18
+
+
 class Repository(Generic[M]):
     """Reads and writes one model's table. Every write names its actor, stamps the row with it, and tells the bus at each step: saving, creating or updating, created or updated, saved; deleting, deleted; the events a saved row names are dispatched once the outermost transaction commits, so the agents they reach never hold up another thread's write. A change takes the row as it was from a read the cache holds of it alone, before it reads the row by its number. While its rows are listed, it and every other repository read none but them, save a count."""
 
@@ -181,7 +185,7 @@ class Repository(Generic[M]):
 
     def search_rows(self, query: Query, terms: list[str], limit: int = MATCH_ROWS, by_number: bool = False) -> list[M]:
         for word in terms:
-            numbered = (self.query().filter(id=int(word)),) if by_number and word.isdecimal() else ()
+            numbered = (self.query().filter(id=int(word)),) if by_number and word.isascii() and word.isdecimal() and len(word) <= MAX_NUMBER_DIGITS else ()
             query = query.filter_alternatives(*(self.query().filter_containing(name, word) for name in self.model.text_fields), *numbered)
         return self.selected(query.order_descending("id").limit(limit))
 

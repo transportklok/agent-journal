@@ -109,5 +109,7 @@ def test_a_subagent_runs_a_gate_script_by_path_or_through_sh_and_tests_that_a_fi
     story.agent_runs_in_the_shell(story.agents.subject, "test -d scripts/checks").expect_allowed()
     story.agent_runs_in_the_shell(story.agents.subject, "sh scripts/checks/gates/x.sh; rm -rf /").expect_refused(story.agents.subject, WorkersNudges.SUBAGENT_COMMAND_REFUSAL)
     story.agent_runs_in_the_shell(story.agents.subject, "sh other/script.sh").expect_refused(story.agents.subject, WorkersNudges.SUBAGENT_COMMAND_REFUSAL)
+    for line in ("sh -c 'rm x'", "bash -s", "sh scripts/checks/gates/../run.sh", "sh /tmp/scripts/checks/gates/x.sh", "/scripts/checks/gates/x.sh", "test -f ../secret", "test -f /etc/passwd"):
+        story.agent_runs_in_the_shell(story.agents.subject, line).expect_refused(story.agents.subject, WorkersNudges.SUBAGENT_COMMAND_REFUSAL)
     story.agent_runs_in_the_shell(story.agents.subject, "test -f $(rm x)").expect_refused(story.agents.subject, WorkersNudges.SUBAGENT_COMMAND_REFUSAL)
     story.expect_stack(story.agents.subject, Void, Researching)

@@ -9,8 +9,8 @@ from journal.support.command_classifier import CommandClassifier
 # a check's gate script run by its path with plain arguments, never a chain, a redirect or a substitution
 GATE_SCRIPT = re.compile(r"^((ba)?sh )?(\./)?scripts/checks/gates/[A-Za-z0-9_-]+\.sh( [A-Za-z0-9_./:=,@-]+)*$")
 
-# a test of whether a file or folder is there, by its plain path
-FILE_TEST = re.compile(r"^test !? ?-[efdsrL] [A-Za-z0-9_./:=,@~-]+$")
+# a test of whether a file or folder is there, by its plain relative path
+FILE_TEST = re.compile(r"^test !? ?-[efdsrL] [A-Za-z0-9_.:=,@-][A-Za-z0-9_./:=,@-]*$")
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,7 @@ class CommandPart:
 
     @property
     def is_file_test(self) -> bool:
-        return bool(FILE_TEST.match(self.text))
+        return bool(FILE_TEST.match(self.text)) and ".." not in self.text
 
     @property
     def is_folder_change(self) -> bool:

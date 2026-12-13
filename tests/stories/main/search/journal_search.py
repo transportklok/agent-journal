@@ -49,3 +49,11 @@ def test_a_search_narrowed_to_a_model_finds_its_row_by_number(story):
     result = story.agent_runs(story.agents.subject, f"search find --model check {number}")
     result.expect_command_text("Lint the base repository")
     story.expect_stack(story.agents.subject, Ready)
+
+
+@story(WorkingAgent, mode=BUILDER_MODE, subject=AgentRole.MAIN)
+def test_a_search_for_a_number_too_long_for_a_row_number_finds_nothing_and_does_not_fail(story):
+    story.agent_runs(story.agents.subject, "check create 'Lint the base repository' --command true --every 0 --brief 'lints'")
+    result = story.agent_runs(story.agents.subject, f"search find --model check {'9' * 40}")
+    result.expect_command_text(f"nothing here holds all of: {'9' * 40}")
+    story.expect_stack(story.agents.subject, Ready)
