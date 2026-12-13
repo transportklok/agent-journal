@@ -266,9 +266,19 @@ class WorkerBranch:
         return tuple(dict.fromkeys(path for repository in commit_repositories for path in self.repository_paths(repository, worker)))
 
     def repository_paths(self, repository: WorkerRepository, worker: Worker) -> list[str]:
-        base = self.recorded_base(repository, self.name(worker)) or (self.into(repository),)
-        changed = self.git("diff", "--name-status", "-M", f"{base[0]}...{self.tip(repository, worker)}", cwd=repository.checkout)
+        tip = self.tip(repository, worker)
+        changed = self.git("diff", "--name-status", "-M", f"{self.diff_base(repository, worker, tip)}...{tip}", cwd=repository.checkout)
         return [repository.path(path) for line in changed.stdout.splitlines() for path in line.split("\t")[1:]] if changed.returncode == 0 else []
+
+    def diff_base(self, repository: WorkerRepository, worker: Worker, tip: str) -> str:
+        """What the worker's change is counted from: the commit its branch was cut at, or the point it forked from the line when that lies further on, a branch cut from a line that moved on since the worker's own branch was made."""
+        into = self.into(repository)
+        recorded = self.recorded_base(repository, self.name(worker))
+        if not recorded:
+            return into
+        fork = self.git("merge-base", into, tip, cwd=repository.checkout).stdout.strip()
+        further = fork not in ("", tip, recorded[0]) and self.git("merge-base", "--is-ancestor", recorded[0], fork, cwd=repository.checkout).returncode == 0
+        return fork if further else recorded[0]
 
     def commits(self, repository: WorkerRepository, worker: Worker) -> list[str]:
         tip = self.tip(repository, worker)

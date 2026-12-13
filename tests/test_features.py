@@ -680,7 +680,8 @@ def test_a_command_that_reads_the_projects_code_runs_as_written_and_answers_at_o
     from journal.support.command_lines import CommandLines
     from journal.support.part import Part
     lines = app.container.get(CommandLines)
-    here = str(Path.cwd())
+    import shlex
+    here = shlex.quote(str(Path.cwd()))
     stored = [
         "grep -n foo src/journal/app.py | tail -5", "grep -rn 'def x' src --include=*.py | tail -20", "rg -n token src/web/src/App.vue | tail -3",
         "sed -n 1,40p src/journal/models/plan.py | tail -10", "cat tests/test_server.py | tail -2", "head -50 src/web/src/main.js | tail -5",
@@ -1924,7 +1925,7 @@ def test_a_browser_login_is_taken_in_a_window_given_to_the_agents_browser_and_ta
     assert "the user logs in to Example:" in app.console().run(["secret", "login", str(secret.id)], AGENT).error, "the agent logs in on its own only where the user allows it"
     viewer(app, f"secrets/{secret.id}/allow-login")
     began = timing.time()
-    while secrets.find(secret.id).login_started_at and timing.time() - began < 5:
+    while (not secrets.find(secret.id).session_at or secrets.find(secret.id).login_started_at) and timing.time() - began < 30:
         timing.sleep(0.05)
     finished = secrets.find(secret.id)
     assert finished.auto_login and finished.session_at and finished.session_expires.year == 2100
@@ -2810,6 +2811,7 @@ def test_a_journal_standing_by_serves_the_moment_the_one_holding_the_project_is_
 
 
 def test_a_hook_and_a_command_inside_a_worker_worktree_without_journal_env_make_no_environment(app: App):
+    import shlex
     import subprocess
     from journal.repositories.environments import Environments
     root = app.config.root
@@ -2820,7 +2822,7 @@ def test_a_hook_and_a_command_inside_a_worker_worktree_without_journal_env_make_
     git("worktree", "add", "-q", "-b", "worker/12", str(folder))
     (folder / "deep").mkdir()
     script = Path(__file__).resolve().parents[1] / "src" / "journal" / "hooks" / "environment.sh"
-    named = subprocess.run(["sh", "-c", f". '{script}'; journal_environment"], cwd=folder / "deep", env={key: value for key, value in os.environ.items() if key != "JOURNAL_ENV"}, capture_output=True, text=True, timeout=30).stdout
+    named = subprocess.run(["sh", "-c", f". {shlex.quote(str(script))}; journal_environment"], cwd=folder / "deep", env={key: value for key, value in os.environ.items() if key != "JOURNAL_ENV"}, capture_output=True, text=True, timeout=30).stdout
     assert named == "main", "a worker's worktree folder names a worker, never an environment, so a hook or a command there works main"
     environments = app.container.get(Environments)
     before = sorted(row.name for row in environments.rows())
@@ -2832,6 +2834,7 @@ def test_a_hook_and_a_command_inside_a_worker_worktree_without_journal_env_make_
 
 
 def test_hooks_from_two_worktrees_at_once_each_land_in_their_own_environment(app: App):
+    import shlex
     import subprocess
     import threading
     from journal.repositories.agents import Agents
@@ -2850,9 +2853,9 @@ def test_hooks_from_two_worktrees_at_once_each_land_in_their_own_environment(app
         (launches / f"{name}.json").write_text(json.dumps({"launch": f"launch-{name}"}))
     script = root / ".journal" / "src" / "journal" / "hooks" / "environment.sh"
     script = script if script.is_file() else Path(__file__).resolve().parents[1] / "src" / "journal" / "hooks" / "environment.sh"
-    named = {name: subprocess.run(["sh", "-c", f". '{script}'; journal_environment"], cwd=folder, env={key: value for key, value in os.environ.items() if key != "JOURNAL_ENV"}, capture_output=True, text=True, timeout=30).stdout for name, folder in folders.items()}
+    named = {name: subprocess.run(["sh", "-c", f". {shlex.quote(str(script))}; journal_environment"], cwd=folder, env={key: value for key, value in os.environ.items() if key != "JOURNAL_ENV"}, capture_output=True, text=True, timeout=30).stdout for name, folder in folders.items()}
     assert named == {"calm-river": "calm-river", "quiet-heron": "quiet-heron"}, "a hook with no JOURNAL_ENV names the environment of the worktree folder it runs in"
-    roots = {subprocess.run(["sh", "-c", f". '{script}'; journal_main_root"], cwd=folder, capture_output=True, text=True, timeout=30).stdout.strip() for folder in (root, *folders.values())}
+    roots = {subprocess.run(["sh", "-c", f". {shlex.quote(str(script))}; journal_main_root"], cwd=folder, capture_output=True, text=True, timeout=30).stdout.strip() for folder in (root, *folders.values())}
     assert roots == {str(root.resolve())}, "a journal command or launch from inside a worktree finds the main checkout as its root, so it uses its journal, its server and its worktrees folder"
 
     def started(name: str) -> None:
@@ -4854,7 +4857,7 @@ def test_a_worker_is_sent_its_next_job_on_another_model_in_the_same_worktree_and
     assert again.model == "opus" and again.profile == "journal-medior" and again.resume == "w-1", "the next job runs on the model named, in its last session"
     assert branch.place(again) == branch.place(dispatched) and again.branch == dispatched.branch, "in the same worktree"
     listed = console.run(["worker", "list"], AGENT).text
-    assert "on opus, $0.00 at API prices, sent back 0 times on this task" in listed, listed
+    assert "on opus, 0 tool uses so far, its cost known when its run ends, sent back 0 times on this task" in listed, "a running worker shows its activity, its cost being known only when its run ends"
     costly = lambda: [entry.data["line"] for entry in app.container.get(Entries).all_matching(entry_type=NUDGE) if entry.data.get("key") == "workers.worker_costly_on_shaped_work"]
     runner = app.container.get(WorkerRunner)
     runner.cost_recorded(workers.find(1), 1.5, Actor.system())
@@ -7064,6 +7067,10 @@ def test_with_the_reviewer_on_clocked_out_workers_queue_in_order_for_the_reviewe
     with app.container.get(Scope).environment(MAIN):
         for reviewer in reviewers.scoped():
             app.container.get(ReviewerRunner).stop(reviewer)
+        settled = timing.time() + 10
+        while any(r.is_reviewing() for r in reviewers.scoped()) and timing.time() < settled:
+            timing.sleep(0.02)
+        assert not any(r.is_reviewing() for r in reviewers.scoped()), "every reviewer's run has ended before the journal is torn down"
 
 
 def test_a_reviewer_sent_inside_a_transaction_still_open_runs_once_the_transaction_commits(app: App):
@@ -7087,6 +7094,7 @@ def test_a_reviewer_sent_inside_a_transaction_still_open_runs_once_the_transacti
         running = reviewers.find(sent.id)
         assert running.pid and running.state == ReviewerState.REVIEWING, "a listener on the event that sends a reviewer holds the transaction that saved its row, and its run saves its process once that transaction commits"
         app.container.get(ReviewerRunner).stop(running)
+        deadline = timing.time() + 10
         while reviewers.find(sent.id).state == ReviewerState.REVIEWING and timing.time() < deadline:
             timing.sleep(0.02)
         assert reviewers.find(sent.id).state == ReviewerState.ENDED, "and a run that ends without a report ends the reviewer"

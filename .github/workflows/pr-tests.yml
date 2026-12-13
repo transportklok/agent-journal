@@ -1,0 +1,30 @@
+# Runs the journal's own test suite on every pull request, on our own build servers.
+name: PR tests
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+concurrency:
+  group: pr-tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Suite
+    runs-on: ${{ vars.RUNNER_TK_2 || 'tk-2' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install pytest
+        run: python -m pip install pytest
+      - name: Run the suite
+        run: python scripts/suite.py
