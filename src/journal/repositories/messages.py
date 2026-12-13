@@ -68,9 +68,9 @@ class Messages(ScopedRepository[Message]):
     def main_voice(self) -> Query:
         return self.main_chat().filter(author=Author.AGENT).filter_present("session")
 
-    def search(self, terms: list[str], limit: int = MATCH_ROWS) -> list[Message]:
-        chat = self.search_rows(self.main_chat(), terms, limit)
-        return [*chat, *self.search_rows(self.query().filter_unlisted("thread", (MessageThread.MAIN,)), terms, limit - len(chat))] if len(chat) < limit else chat
+    def search(self, terms: list[str], limit: int = MATCH_ROWS, by_number: bool = False) -> list[Message]:
+        chat = self.search_rows(self.main_chat(), terms, limit, by_number)
+        return [*chat, *self.search_rows(self.query().filter_unlisted("thread", (MessageThread.MAIN,)), terms, limit - len(chat), by_number)] if len(chat) < limit else chat
 
     def with_files(self) -> list[Message]:
         return self.selected(self.query().filter_unlisted("files", EMPTY_FILES_VALUES).order_descending("id"))

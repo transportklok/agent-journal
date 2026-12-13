@@ -98,3 +98,18 @@ def test_a_subagent_runs_a_check_gate_script_and_nothing_chained_to_it(story):
     for line in ("scripts/checks/gates/pr-merged.sh 1; rm -rf src", "scripts/checks/gates/../run pr-merged", "scripts/checks/run 1", "bash scripts/checks/gates/pr-merged.sh > out.txt"):
         story.agent_runs_in_the_shell(story.agents.subject, line).expect_refused(story.agents.subject, WorkersNudges.SUBAGENT_COMMAND_REFUSAL)
     story.expect_stack(story.agents.subject, Void, Researching)
+
+
+@story(StartedSubagent, mode=BUILDER_MODE, subject=AgentRole.SUBAGENT)
+def test_a_subagent_runs_a_gate_script_by_path_or_through_sh_and_tests_that_a_file_is_there(story):
+    story.agent_runs_in_the_shell(story.agents.subject, "scripts/checks/gates/tag-exists.sh 1.2.3").expect_allowed()
+    story.agent_runs_in_the_shell(story.agents.subject, "sh scripts/checks/gates/ftc164-cfg-arrived.sh").expect_allowed()
+    story.agent_runs_in_the_shell(story.agents.subject, "bash scripts/checks/gates/user-go.sh 12").expect_allowed()
+    story.agent_runs_in_the_shell(story.agents.subject, "test -f runtime/ftc164.cfg").expect_allowed()
+    story.agent_runs_in_the_shell(story.agents.subject, "test -d scripts/checks").expect_allowed()
+    story.agent_runs_in_the_shell(story.agents.subject, "sh scripts/checks/gates/x.sh; rm -rf /").expect_refused(story.agents.subject, WorkersNudges.SUBAGENT_COMMAND_REFUSAL)
+    story.agent_runs_in_the_shell(story.agents.subject, "sh other/script.sh").expect_refused(story.agents.subject, WorkersNudges.SUBAGENT_COMMAND_REFUSAL)
+    for line in ("sh -c 'rm x'", "bash -s", "sh scripts/checks/gates/../run.sh", "sh /tmp/scripts/checks/gates/x.sh", "/scripts/checks/gates/x.sh", "test -f ../secret", "test -f /etc/passwd"):
+        story.agent_runs_in_the_shell(story.agents.subject, line).expect_refused(story.agents.subject, WorkersNudges.SUBAGENT_COMMAND_REFUSAL)
+    story.agent_runs_in_the_shell(story.agents.subject, "test -f $(rm x)").expect_refused(story.agents.subject, WorkersNudges.SUBAGENT_COMMAND_REFUSAL)
+    story.expect_stack(story.agents.subject, Void, Researching)

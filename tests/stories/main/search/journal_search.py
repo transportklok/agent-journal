@@ -31,6 +31,11 @@ def test_a_search_narrowed_to_models_finds_only_their_rows(story):
     result = story.agent_runs(story.agents.subject, "search base repository --model check")
     result.expect_command_text("Lint the base repository")
     result.expect_command_text_without("Scope the reads")
+    number = story.created_number("check")
+    result = story.agent_runs(story.agents.subject, f"search find --model check {number}")
+    result.expect_command_text("Lint the base repository")
+    result = story.agent_runs(story.agents.subject, f"search find --model check {'9' * 40}")
+    result.expect_command_text(f"nothing here holds all of: {'9' * 40}")
     story.expect_stack(story.agents.subject, Ready)
 
 

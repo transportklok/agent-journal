@@ -54,8 +54,8 @@ class Memories(ScopedRepository[Memory]):
         rows = {row.id: row for row in self.selected(self.owned_query(owner).filter_listed("id", ids))}
         return [rows[n] for n in ids if n in rows]
 
-    def search(self, terms: list[str], limit: int = MATCH_ROWS) -> list[Memory]:
-        return self.search_rows(self.owned_query(None).filter_null("removed_at"), terms, limit)
+    def search(self, terms: list[str], limit: int = MATCH_ROWS, by_number: bool = False) -> list[Memory]:
+        return self.search_rows(self.owned_query(None).filter_null("removed_at"), terms, limit, by_number)
 
     def shown_query(self, owner: Ref | None = None) -> Query:
         return self.owned_query(owner).filter_greater("weight", LIGHTEST).filter_null("removed_at")

@@ -50,14 +50,14 @@ class Search:
 
     def kind_hits(self, terms: list[str], names: list[str]) -> list[SearchHit]:
         wanted = [type_name for type_name in self.kinds if self.lookup(type_name) in names]
-        return self.rows(terms, wanted) + (self.conversation_hits(terms) if CONVERSATION in names else [])
+        return self.rows(terms, wanted, by_number=True) + (self.conversation_hits(terms) if CONVERSATION in names else [])
 
-    def rows(self, terms: list[str], kinds) -> list[SearchHit]:
+    def rows(self, terms: list[str], kinds, by_number: bool = False) -> list[SearchHit]:
         matches: list[Model] = []
         for type_name in kinds:
             if len(matches) >= SHOWN_ROWS:
                 break
-            matches += type_name.search(terms, SHOWN_ROWS - len(matches))
+            matches += type_name.search(terms, SHOWN_ROWS - len(matches), by_number)
         return [self.hit(row, terms) for row in matches]
 
     def hit(self, row: Model, terms: list[str]) -> SearchHit:
