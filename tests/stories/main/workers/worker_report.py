@@ -19,4 +19,6 @@ def test_a_worker_report_reaches_the_agent_that_waited_on_it_ends_the_wait_and_l
     result.expect_command_text_without(WORKER_NAME)
     result = story.agent_runs(story.agents.subject, "worker list")
     result.expect_command_text(WORKER_NAME)
+    result.expect_command_text("at API prices")
+    result.expect_command_text_without("tool uses so far")
     story.expect_stack(story.agents.subject, Ready)

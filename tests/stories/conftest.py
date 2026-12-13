@@ -114,7 +114,9 @@ def story(app, monkeypatch, request, copies):
     played.typed = typed
     for mark in request.node.iter_markers(START_MARK):
         played.reach(mark.args[0])
+        initial_path = list(played.path)
         played.plays_in(request.param if isinstance(mark.args[1], tuple) else mark.args[1])
+        played.path = initial_path
     played.scope = story_scope(request)
     for mark in request.node.iter_markers(SETTINGS_MARK):
         played.user_sets(*mark.args)
@@ -132,7 +134,7 @@ def story(app, monkeypatch, request, copies):
     gaps.known([nudge.key for nudge in app.container.get(NudgeRegistry).all()], [option.key for option in app.container.get(Registry).options()])
     gaps.played(played.line_keys, set(reads.keys))
     overlays = request.config.stash.setdefault(OVERLAYS, {})
-    overlays.setdefault(f"{played.program.__name__} {played.mode}", PathOverlay()).add(request.node.name, played.path)
+    overlays.setdefault(f"{played.program.__name__} {played.mode} {played.scope.value}", PathOverlay()).add(request.node.name, played.path)
     request.config.stash.setdefault(WALKED, set()).update(played.log.walked)
     request.config.stash[SCENARIOS_RUN] = request.config.stash.get(SCENARIOS_RUN, 0) + 1
 

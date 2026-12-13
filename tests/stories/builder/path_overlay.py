@@ -30,14 +30,15 @@ class PathOverlay:
         return lines
 
     def warnings(self) -> list[str]:
-        return [line for line in self.alike_pairs(WARNING_SHARE) if line not in self.alike_pairs(FAILING_SHARE)]
+        failures = set(self.alike_pairs(FAILING_SHARE))
+        return [line for line in self.alike_pairs(WARNING_SHARE) if line not in failures]
 
     def redundant(self) -> list[str]:
+        elements = {name: self.elements(path) for name, path in self.paths.items() if path}
         lines = []
-        for name, path in self.paths.items():
-            neighbour_elements = set().union(*(self.elements(neighbour) for neighbour_name, neighbour in self.paths.items() if neighbour_name != name))
-            if path and self.elements(path) <= neighbour_elements:
-                covering = [neighbour_name for neighbour_name, neighbour in self.paths.items() if neighbour_name != name and self.elements(path) & self.elements(neighbour)]
+        for name, steps in elements.items():
+            covering = [other for other, other_steps in elements.items() if other != name and steps <= other_steps]
+            if covering:
                 lines.append(f"{name} reaches nothing the other stories do not; covered by {', '.join(covering)}")
         return lines
 

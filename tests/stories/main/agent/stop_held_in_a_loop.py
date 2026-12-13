@@ -11,16 +11,13 @@ from tests.stories.fixtures.main.started_task import StartedTask
 
 
 @story(LoopedStops, mode=BUILDER_MODE, subject=AgentRole.MAIN)
-def test_the_stop_after_the_loop_is_named_goes_through(story):
+def test_the_stop_after_the_loop_goes_through_and_the_next_tool_brings_the_work_back(story):
     result = story.agent_stops(story.agents.subject)
     result.expect_allowed()
     result.expect_agent_told_nothing(story.agents.subject)
     story.expect_task(story.tasks.started, state=TaskState.STARTED)
     story.expect_stack(story.agents.subject, Ready, Working, Panicking)
 
-
-@story(LoopedStops, mode=BUILDER_MODE, subject=AgentRole.MAIN)
-def test_a_tool_use_after_the_loop_brings_the_work_back(story):
     result = story.agent_reads(story.agents.subject)
     result.expect_allowed()
     story.expect_stack(story.agents.subject, Ready, Working)

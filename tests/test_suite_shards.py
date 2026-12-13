@@ -33,6 +33,12 @@ def test_a_shards_count_never_drops_when_a_printed_line_lands_in_its_line_of_dot
     assert suite.shard_progress(output) == (9, 9), "an assertion line of a failure's report is no result"
 
 
+def test_the_suite_keeps_story_path_failures_even_when_all_tests_pass():
+    failure = "story paths, failed: a story reaches nothing the other stories do not"
+    output = f"....... [100%]\n{failure}\nstory fixtures seeded: 2\n7 passed in 1.00s\n"
+    assert suite_script().failure_lines(output) == [failure]
+
+
 def test_the_suite_takes_fewer_shards_when_little_memory_is_free_and_reads_free_memory_on_macos_and_linux():
     suite = suite_script()
     shard = suite.SHARD_BYTES

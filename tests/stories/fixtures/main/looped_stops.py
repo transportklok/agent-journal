@@ -1,9 +1,8 @@
 from journal.engine.engine_nudges import EngineNudges
-from journal.engine.safety_conduct import PANIC_REFUSAL_COUNT
 from journal.engine.states.panicking import Panicking
 from journal.features.tasks.states.ready import Ready
 from journal.features.tasks.states.working import Working
-from tests.stories.fixtures.main.started_task import StartedTask
+from tests.stories.fixtures.main.held_stops import HeldStops
 from tests.stories.fixtures.state_fixture import StateFixture
 
 
@@ -12,10 +11,10 @@ class LoopedStops(StateFixture):
 
     stack = (Ready, Working, Panicking)
 
-    parent = StartedTask
+    parent = HeldStops
 
     def steps(self, story) -> None:
-        story.repeat(PANIC_REFUSAL_COUNT, lambda: story.agent_stops(story.agents.main))
+        story.agent_stops(story.agents.main)
 
     def expected(self, story) -> None:
         story.last_step.expect_agent_told(story.agents.main, EngineNudges.STOP_LOOP)

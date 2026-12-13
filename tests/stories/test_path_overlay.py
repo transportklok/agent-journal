@@ -24,3 +24,12 @@ def test_stories_opening_with_the_same_steps_are_told_to_share_a_fixture():
     failures = overlay.failures()
     assert any(line.startswith("test_auto_off and test_auto_on open with the same 3 steps") for line in failures), failures
     assert not any("test_elsewhere" in line and "open with" in line for line in failures), "the same steps from another fixture are no shared opening"
+
+
+def test_edges_from_different_stories_do_not_cover_one_complete_path():
+    overlay = PathOverlay({
+        "workflow": ["starts from Ready", "start task", "pause task", "resume task"],
+        "can_pause": ["starts from Ready", "start task", "pause task", "open help"],
+        "can_resume": ["starts from Ready", "find task", "pause task", "resume task"],
+    })
+    assert not overlay.redundant()

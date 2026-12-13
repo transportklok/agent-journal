@@ -1,7 +1,5 @@
 from journal.features.briefing.states.reading_overview import ReadingOverview
 from journal.features.plans.states.following_plan import FollowingPlan
-from journal.features.sequences.sequences_nudges import SequencesNudges
-from journal.features.sequences.states.following_sequence import FollowingSequence
 from journal.features.tasks.states.external_wait import ExternalWait
 from journal.features.tasks.states.ready import Ready
 from journal.features.tasks.states.working import Working
@@ -12,7 +10,6 @@ from journal.support.agent_role import AgentRole
 from tests.stories.builder.story_marks import story
 from tests.stories.fixtures.main.build_wait import BuildWait
 from tests.stories.fixtures.main.compacted_task import CompactedTask
-from tests.stories.fixtures.main.sequence_run import SequenceRun
 from tests.stories.fixtures.main.started_plan import StartedPlan
 
 
@@ -26,14 +23,6 @@ def test_a_followed_plan_survives_a_compaction(story):
     story.expect_plan(story.plans.first, state=PlanState.STARTED)
     story.expect_task(story.tasks.first, state=TaskState.STARTED)
     story.expect_stack(story.agents.subject, Ready, FollowingPlan)
-
-
-@story(SequenceRun, mode=BUILDER_MODE, subject=AgentRole.MAIN)
-def test_a_running_sequence_says_its_step_again_after_the_overview(story):
-    story.context_is_compacted()
-    result = story.agent_looks_at_the_overview(story.agents.subject)
-    result.expect_agent_told(story.agents.subject, SequencesNudges.PENDING_STEP, n=story.sequences.first, step=1)
-    story.expect_stack(story.agents.subject, Ready, FollowingSequence)
 
 
 @story(CompactedTask, mode=BUILDER_MODE, subject=AgentRole.MAIN)
