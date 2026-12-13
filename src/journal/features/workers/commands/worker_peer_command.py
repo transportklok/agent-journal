@@ -40,7 +40,7 @@ class WorkerPeerCommand(Command):
             raise Rejection(f"worker {args.n} is not you: a worker reports for itself, worker {caller.worker_number}")
         worker = self.workers.find(args.n)
         if worker.token_hash:
-            raise Rejection("a worker reports by clocking out: journal clock-out \"<report>\", once each point of its brief has a proof; a status while you work goes by journal worker status \"<text>\"")
+            raise Rejection("prove each point, then run journal clock-out \"<report>\". To share progress, run journal worker status \"<text>\"")
         message = self.reports.file(worker.with_(session=worker.session if caller.session is None else caller.session, touched_paths=self.branch.touched(worker)), args.text, caller.actor)
         print(f"worker {worker.id} reported in message {message.id}")
         return 0

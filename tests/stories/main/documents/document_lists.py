@@ -11,11 +11,11 @@ SHOWN = 20
 @story(WorkingAgent, mode=BUILDER_MODE, subject=AgentRole.MAIN)
 def test_documents_are_listed_a_page_at_a_time_without_their_body_and_read_whole_by_number(story):
     written = [story.user_writes_a_document(f"doc {n}", f"what doc {n} says", "the body") for n in range(WRITTEN)]
-    result = story.user_opens("/journal/docs?limit=50")
+    result = story.user_opens(f"/journal/docs?limit={SHOWN}")
     result.expect_viewer_rows("rows", "id", written[WRITTEN - SHOWN:])
     result.expect_viewer_shows("is_last_page", False)
     result.expect_viewer_rows_without("rows", "body")
-    result = story.user_opens(f"/journal/docs?limit=50&before={written[WRITTEN - SHOWN]}")
+    result = story.user_opens(f"/journal/docs?limit={SHOWN}&before={written[WRITTEN - SHOWN]}")
     result.expect_viewer_rows("rows", "id", written[:WRITTEN - SHOWN])
     result = story.user_opens(f"/journal/docs/{written[-1]}")
     result.expect_viewer_shows("body", "the body")

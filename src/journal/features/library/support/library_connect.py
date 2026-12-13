@@ -48,7 +48,7 @@ class LibraryConnect:
     def login(self, url: TeamUrl, summary: LibraryAnswer, email: str, name: str, password: str, link: LibraryLink) -> LoginAnswer:
         if not summary.has_admin:
             if not url.setup_code:
-                raise Rejection(f"{url.address} is new: claim it with the setup URL in its log: journal team connect {url.address}/setup?code=<code>")
+                raise Rejection(f"{url.address} is new: claim it with the setup URL its log printed: journal team connect {url.address}/setup?code=<code>")
             return link.install(url.address, url.setup_code, email, name, password, socket.gethostname())
         if url.is_invitation():
             return link.accept(url.address, url.code, email, name, password, socket.gethostname())

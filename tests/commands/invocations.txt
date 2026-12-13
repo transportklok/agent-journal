@@ -257,6 +257,7 @@ user voice address --title Sir --name Jesse
 agent skill list
 agent skill write --help
 agent nudge list
+agent carry settle --help
 agent worker list
 agent worker open
 agent worker peers --help

@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from functools import partial
 import time
 
@@ -57,7 +58,6 @@ class Receiver:
         self.worker_hooks, self.checker_hooks, self.role_listeners = worker_hooks, checker_hooks, role_listeners
 
     def receive(self, raw_hook: Hook) -> Decision:
-        self.recorder.begin(self.time_source.seconds())
         hook = raw_hook if raw_hook.researcher else self.worker_hooks.attributed(raw_hook)
         try:
             environment = self.environments.existing(hook.environment)
@@ -72,7 +72,9 @@ class Receiver:
                 return Decision()
             agent = self.seats.agent(hook, environment)
             with self.scope.entered(Origin.agent_origin(agent, hook.actor())):
-                return self.answered(hook, environment, agent)
+                timer = self.recorder.measuring(HOOK, f"/hooks/{hook.hook_type.value}", lambda: self.elapsed_ms(hook)) if hook.started_ms else nullcontext()
+                with timer:
+                    return self.answered(hook, environment, agent)
 
     def answered(self, hook: Hook, environment: Environment, agent: Agent) -> Decision:
         *returned, event = self.translation.events(hook, agent)
@@ -119,9 +121,11 @@ class Receiver:
     def measure_stored(self, entry: Entry, hook: Hook) -> None:
         if not hook.started_ms:
             return
-        measure = HookMeasure(elapsed_ms=int(self.time_source.seconds() * 1000) - hook.started_ms, boot_wait_ms=round(hook.boot_wait_seconds * 1000))
-        self.recorder.measured(HOOK, f"/hooks/{hook.hook_type.value}", measure.elapsed_ms)
+        measure = HookMeasure(elapsed_ms=self.elapsed_ms(hook), boot_wait_ms=round(hook.boot_wait_seconds * 1000))
         self.deferred.add(partial(self.measure_saved, entry, measure, hook.session))
+
+    def elapsed_ms(self, hook: Hook) -> int:
+        return int(self.time_source.seconds() * 1000) - hook.started_ms
 
     def measure_saved(self, entry: Entry, measure: HookMeasure, session: str) -> None:
         self.entries.save(entry.with_merged("data", measure.recorded()), Actor.agent(session))

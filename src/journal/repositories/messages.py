@@ -107,6 +107,8 @@ class Messages(ScopedRepository[Message]):
         window_start = self.time_source.moment() - timedelta(hours=WAITING_HOURS)
         read = self.main_chat().filter(author=Author.USER).filter_greater_equal("read_at", window_start).filter_unequal("data->kind", TERMINAL_LINE)
         answered = sorted(self.answered_ids(window_start))
+        if not answered:
+            return read
         answered_reads = sorted(set(self.column_values(read.filter_listed("id", answered), "read_position")))
         return read.filter_unlisted("id", answered).filter_unlisted("read_position", answered_reads)
 

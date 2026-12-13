@@ -1,11 +1,12 @@
-from journal.support.card_outcome import CardOutcome
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 import re
 import time
-from journal.features.faults.support.request_timer import RequestTimer
 
 from journal.config import Config
+from journal.support.card_outcome import CardOutcome
 from journal.events.announcer import Announcer
 from journal.events.moments.slow_requests_reported import SlowRequestsReported
 from journal.features.faults.support.slow_request_tally import SlowRequestTally
@@ -52,16 +53,23 @@ class RequestTimeRecorder:
         self.checked_at = 0.0
         self.slow_tally = SlowRequestTally()
 
-    def begin(self, request_at: float) -> RequestTimer:
-        if self.settings.option(FaultsOptions.DEVELOPER):
-            LoadTally.begin()
-        return RequestTimer(request_at)
-
-    def measured(self, method: str, path: str, ms: float) -> None:
-        if path.startswith(UNMEASURED_PATHS) or not self.settings.option(FaultsOptions.DEVELOPER):
+    @contextmanager
+    def measuring(self, method: str, path: str, elapsed_ms: Callable[[], float]) -> Iterator[None]:
+        if path.startswith(UNMEASURED_PATHS):
+            yield
             return
-        loads = LoadTally.ended()
-        self.deferred.add(partial(self.stored, method, path, round(ms), loads))
+        tracks_loads = self.settings.option(FaultsOptions.DEVELOPER)
+        if tracks_loads:
+            LoadTally.begin()
+        try:
+            yield
+        finally:
+            loads = LoadTally.ended() if tracks_loads else RequestLoads()
+        self.measured(method, path, elapsed_ms(), loads)
+
+    def measured(self, method: str, path: str, ms: float, loads: RequestLoads = RequestLoads()) -> None:
+        if self.settings.option(FaultsOptions.DEVELOPER):
+            self.deferred.add(partial(self.stored, method, path, round(ms), loads))
 
     def stored(self, method: str, path: str, ms: int, loads: RequestLoads) -> None:
         self.counted(method, path, ms, loads)

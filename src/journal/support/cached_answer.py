@@ -16,7 +16,8 @@ class CachedAnswer(Generic[T]):
         self._asking = threading.Lock()
 
     def time(self) -> T:
-        if Timeout.seconds(self.kept_for).started(self.asked_at).is_elapsed(time.monotonic()) and self._asking.acquire(blocking=False):
+        expired = not self.asked_at or Timeout.seconds(self.kept_for).started(self.asked_at).is_elapsed(time.monotonic())
+        if expired and self._asking.acquire(blocking=False):
             threading.Thread(target=self.repeat, name="kept-answer", daemon=True).start()
         return self.value
 

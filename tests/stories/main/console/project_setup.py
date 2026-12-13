@@ -1,4 +1,7 @@
 import json
+from pathlib import Path
+
+from tests.agent_hooks import wired_project_root
 
 from journal.features.tasks.states.ready import Ready
 from journal.features.workers.workers_options import BUILDER_MODE
@@ -65,5 +68,7 @@ def test_setup_takes_the_journals_hooks_another_machine_committed_out_of_the_sha
     result.expect_command_text("hooks   .claude/settings.local.json")
     story.expect_project_file_without(".claude/settings.json", "someone-else")
     story.expect_project_file(".claude/settings.json", "echo mine", '"theme": "dark"')
-    story.expect_project_file(".claude/settings.local.json", "SessionStart", "hook.sh claude", str(story.project_root()))
+    story.expect_project_file(".claude/settings.local.json", "SessionStart", "hook.sh claude")
+    wired = json.loads(story.project_text(".claude/settings.local.json"))
+    assert wired_project_root(wired, story.project_root()) == Path(story.project_root()).resolve()
     story.expect_stack(story.agents.subject, Ready)

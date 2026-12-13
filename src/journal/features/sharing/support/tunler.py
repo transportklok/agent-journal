@@ -45,7 +45,7 @@ class Tunler:
 
     @staticmethod
     def running_subdomain(subdomain: str) -> list[int]:
-        listed = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=10)
+        listed = subprocess.run(["ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True, timeout=10)
         pids = []
         for line in listed.stdout.splitlines():
             pid, _, command = line.strip().partition(" ")

@@ -41,5 +41,5 @@ class FolderUsers:
     def docker(*argv: str) -> str:
         outcome = subprocess.run(["docker", *argv], capture_output=True, text=True, timeout=DOCKER_SECONDS)
         if outcome.returncode != 0:
-            raise Rejection(f"docker {argv[0]} failed ({outcome.stderr.strip()}), so it is unknown whether a container mounts the worktree, and it stays")
+            raise Rejection(f"docker {argv[0]} failed ({outcome.stderr.strip()}), so could not check whether a container mounts the worktree")
         return outcome.stdout

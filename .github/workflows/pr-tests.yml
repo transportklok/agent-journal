@@ -1,4 +1,4 @@
-# Runs the journal's own test suite on every pull request, on our own build servers.
+# Runs the journal's own test suite on every pull request, on GitHub-hosted runners.
 name: PR tests
 
 on:

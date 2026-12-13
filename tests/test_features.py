@@ -1574,7 +1574,7 @@ def test_the_mcp_page_shows_a_servers_state_as_last_checked_and_check_all_reads_
     answers = [HealthReport({"claude_design": ServerCatalogue("claude_design", "https://api.anthropic.com/v1/design/mcp", "failed", "rejected your login")}),
                HealthReport({"claude_design": ServerCatalogue("claude_design", "https://api.anthropic.com/v1/design/mcp", "connected", "")})]
     monkeypatch.setattr(Health, "probe", lambda self: answers.pop(0) if len(answers) > 1 else answers[0])
-    app.container.get(Health).recheck()
+    app.container.get(Health).is_recent()
     port = app.server().port
     read = lambda: j.load(open_url(R(f"http://127.0.0.1:{port}/journal/mcp", headers={"X-Journal-Env": "main"}), timeout=5))
     previous = read()
@@ -2337,9 +2337,12 @@ def test_every_version_3_message_comes_across_with_its_author_time_reply_and_att
 
 def test_the_mcp_list_answers_at_once_and_asks_the_program_on_a_thread_of_its_own(app: App, monkeypatch):
     import time as timing
+    from types import SimpleNamespace
     from journal.features.mcp.support.health import Health
     from journal.features.mcp.support.health_report import HealthReport
     from journal.features.mcp.support.server_catalogue import ServerCatalogue
+    from journal.support import cached_answer
+    monkeypatch.setattr(cached_answer, "time", SimpleNamespace(monotonic=lambda: 60, time=timing.time))
     requested = []
     def slow(self):
         requested.append(1)
@@ -3301,7 +3304,7 @@ def test_a_read_that_asks_a_server_outside_is_not_judged_against_the_budget(app:
     from journal.support.response import Response
     from journal.features.faults.support.request_time_recorder import RequestTimeRecorder
     measured = []
-    monkeypatch.setattr(RequestTimeRecorder, "measured", lambda self, method, path, ms: measured.append(path))
+    monkeypatch.setattr(RequestTimeRecorder, "measured", lambda self, method, path, ms, *loads: measured.append(path))
     router = app.container.get(Router)
     router.get_outward("/journal/far", lambda request: Response.json({}))
     router.get("/journal/near", lambda request: Response.json({}))
@@ -3309,6 +3312,28 @@ def test_a_read_that_asks_a_server_outside_is_not_judged_against_the_budget(app:
     inquiry("/journal/far")
     inquiry("/journal/near")
     assert measured == ["/journal/near"], "the tunnel's answer waits on the network, so only the journal's own reads are held to a budget"
+
+
+def test_unmeasured_and_refused_requests_leave_the_next_load_count_clean(app: App):
+    from journal.http.router import Router
+    from journal.features.faults.faults_options import FaultsOptions
+    from journal.repositories.load_tally import LoadTally
+    from journal.support.rejection import Rejection
+
+    def refuse(request):
+        raise Rejection("refused by the test")
+
+    app.container.get(SettingRows).save(
+        Setting(environment_id=0, key=FaultsOptions.DEVELOPER.key, value=True), Actor.system()
+    )
+    app.container.get(Router).get("/journal/example-refusal", refuse)
+    assert get_answer(app, "/journal/developer", {"X-Journal-Env": "main"})[0] == 200
+    assert get_answer(app, "/journal/example-refusal", {"X-Journal-Env": "main"})[0] == 409
+    hook(app, "SessionStart")
+    LoadTally.begin()
+    LoadTally.counted("example", ("one row",))
+    assert [(count.model, count.rows) for count in LoadTally.ended().counts] == [("example", 1)]
+    assert LoadTally.running() is None
 
 
 def test_the_database_gives_deleted_rows_space_back_by_itself(app: App):
