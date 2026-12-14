@@ -284,6 +284,39 @@ def test_a_diverged_carry_ref_whose_tasks_origin_names_moves_though_origin_redid
     assert git(workspace.checkout, "rev-parse", carry.ref(workspace.checkout)) == tip
 
 
+def test_the_carry_refs_own_merges_of_origin_do_not_count_as_work_without_a_task(tmp_path, carry):
+    """14 Dec: Platform's carry ref merged origin over task 9335's commit, the merge changed the same files, and as a commit
+    naming no task it kept every such file from counting as landed; the carry ref clashed though origin held the task's work."""
+    workspace = Workspace(tmp_path)
+    git(workspace.host, "fetch", "-q", "origin")
+    git(workspace.host, "checkout", "-q", "-B", "main", "origin/main")
+    (workspace.host / "shared.txt").write_text("one\ntwo\nthree\nfour\nfive\n")
+    git(workspace.host, "add", "shared.txt")
+    git(workspace.host, "commit", "-qm", "Task 5000: shared file")
+    git(workspace.host, "push", "-q", "origin", "main")
+    carry.refreshed(workspace.checkout)
+    git(workspace.checkout, "checkout", "-q", "-B", "worker/shared", carry.ref(workspace.checkout))
+    (workspace.checkout / "shared.txt").write_text("ONE\ntwo\nthree\nfour\nfive\n")
+    git(workspace.checkout, "commit", "-qam", "Task 9335: shared starts loud")
+    work = git(workspace.checkout, "rev-parse", "HEAD")
+    git(workspace.checkout, "checkout", "-q", "main")
+    assert carry.taken_in(workspace.checkout, work) == ""
+    workspace.origin_committed("moved on\n")
+    git(workspace.host, "checkout", "-q", "-B", "main", "origin/main")
+    (workspace.host / "shared.txt").write_text("one\ntwo\nthree\nfour\nFIVE\n")
+    git(workspace.host, "commit", "-qam", "Task 5001: shared ends loud")
+    git(workspace.host, "push", "-q", "origin", "main")
+    assert carry.refreshed(workspace.checkout) == "", "origin's change beside the carry commit merges in"
+    assert git(workspace.checkout, "log", "-1", "--format=%P", carry.ref(workspace.checkout)).count(" ") == 1, "the carry ref took origin in by merge"
+    (workspace.host / "shared.txt").write_text("One, redone\ntwo\nthree\nfour\nFIVE\n")
+    git(workspace.host, "commit", "-qam", "Task 9335: shared starts loud, redone")
+    git(workspace.host, "push", "-q", "origin", "main")
+    tip = git(workspace.host, "rev-parse", "HEAD")
+
+    assert carry.refreshed(workspace.checkout) == "", "the carry ref's own merge is no work without a task"
+    assert git(workspace.checkout, "rev-parse", carry.ref(workspace.checkout)) == tip
+
+
 def test_a_carry_commit_without_a_task_origin_names_still_refuses(tmp_path, carry):
     workspace = Workspace(tmp_path)
     carry.refreshed(workspace.checkout)
