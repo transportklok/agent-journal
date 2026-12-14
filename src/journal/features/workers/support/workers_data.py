@@ -39,3 +39,4 @@ class WorkersData:
     delegable: tuple[int, ...] = ()
     plan_tasks: tuple[tuple[int, ...], ...] = ()
     news: WorkerNews = WorkerNews()
+    message_attachments: Path | None = None

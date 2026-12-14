@@ -86,6 +86,32 @@ def test_the_orchestrator_reads_the_review_page_it_publishes(story):
 
 
 @story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+def test_the_orchestrator_reads_the_users_message_attachment(story):
+    message = story.user_sends_message("See the attached screenshot.")
+    story.user_attaches_file(message, "screenshot.png", b"screenshot")
+    attachment = f".journal/files/message/{message}/screenshot.png"
+    story.hooked(story.agents.subject, "agent reads the message attachment", "PreToolUse",
+                 tool_name=story.tools.read, tool_input={"file_path": attachment},
+                 cwd=str(story.app.config.root)).expect_allowed()
+    story.expect_stack(story.agents.subject, Orchestrating)
+
+
+@story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+def test_the_orchestrator_reads_only_its_own_persisted_tool_result(story):
+    transcript = story.transcript_of(story.agents.subject)
+    own_result = transcript.with_suffix("") / "tool-results" / "result.txt"
+    story.hooked(story.agents.subject, "agent reads its persisted result", "PreToolUse",
+                 tool_name=story.tools.read, tool_input={"file_path": str(own_result)},
+                 transcript_path=str(transcript)).expect_allowed()
+    other_result = transcript.parent / "other-session" / "tool-results" / "result.txt"
+    result = story.hooked(story.agents.subject, "agent reads another session's persisted result", "PreToolUse",
+                          tool_name=story.tools.read, tool_input={"file_path": str(other_result)},
+                          transcript_path=str(transcript))
+    result.expect_refused(story.agents.subject, WorkersNudges.ORCHESTRATOR_OWN_WORK_REFUSAL)
+    story.expect_stack(story.agents.subject, Orchestrating)
+
+
+@story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
 def test_the_orchestrators_read_of_code_is_refused(story):
     result = story.agent_reads(story.agents.subject, "platform/app/Models/Worker.php")
     result.expect_refused(story.agents.subject, WorkersNudges.ORCHESTRATOR_OWN_WORK_REFUSAL)
