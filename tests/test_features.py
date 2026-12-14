@@ -140,6 +140,15 @@ def booted(root: Path, patch: pytest.MonkeyPatch) -> App:
     return app
 
 
+@pytest.fixture
+def still_clock(app: App):
+    """The journal's job thread stopped for the test, so no tick of its own, at the real time, reaches what the test ticks at times it sets; started again before the journal is put back."""
+    jobs = app.runtime().jobs
+    jobs.stop()
+    yield
+    jobs.start()
+
+
 def fifo_line(fifo: Path) -> str:
     """A shell line that waits for one line written to the FIFO, ten seconds at most, so a run cut short never leaves the shell waiting."""
     return f"perl -e 'alarm 10; open P, shift; <P>' '{fifo}'"
@@ -2691,9 +2700,14 @@ def test_a_newer_release_is_installed_on_its_own_only_when_the_setting_is_on(app
     assert installer.ran == ["v4.99.0"] and enabled.problem == ""
 
 
-def test_the_updater_asks_for_a_new_release_as_often_as_the_setting_says(app: App):
+def test_the_updater_asks_for_a_new_release_as_often_as_the_setting_says(app: App, still_clock):
+    from journal.features.updates.support.updater import Updater
+    began = app.container.get(Updater)
+    began._working.acquire()
+    began._working.release()
     source = Source("v4.0.0")
     updating = updating_with(app, source, Installer(), auto=False)
+    updating._next_check_at = 0.0
     user_set(app, "updates.check_minutes", 5)
     first = timing.time() + 60
     for time, asked in ((first, 1), (first + 299, 1), (first + 300, 2)):
@@ -4079,6 +4093,25 @@ def test_a_workers_edit_reaches_the_plugin_that_asks_for_workers_and_not_the_one
         app.container.get(Agents).save(Agent(environment_id=1, session="s1:a1", provider="claude", state="researching", role=AgentRole.SUBAGENT), Actor.system())
     read = ToolCall(tool="Read", input={}, operation=Claude().operation("Read", {}))
     assert relay.helper_role(ToolStarting(agent=agent_row(app), call=read).placed(Agent(environment_id=1, session="rv", provider="claude", role=AgentRole.REVIEWER), None, 1.0)) == AgentRole.REVIEWER and relay.helper_role(ToolStarting(agent=agent_row(app), call=read).placed(Agent(environment_id=1, session="s1:a1", provider="claude", role=AgentRole.SUBAGENT), None, 1.0)) == AgentRole.SUBAGENT, "a reviewer's and a subagent's events are known as theirs, never the main agent's"
+
+
+def test_a_plugin_saved_while_the_enabled_list_is_read_is_never_left_out_of_it(app: App, monkeypatch):
+    from journal.repositories.plugins import Plugins
+    plugins, read = app.container.get(Plugins), []
+    original = plugins.all
+
+    def raced():
+        rows = original()
+        if not read:
+            read.append(True)
+            echo(app, "late")
+        return rows
+
+    plugins.live = None
+    monkeypatch.setattr(plugins, "all", raced)
+    plugins.enabled()
+    monkeypatch.setattr(plugins, "all", original)
+    assert "late" in [plugin.name for plugin in plugins.enabled()], "a list read just before a plugin was saved is never kept as the enabled plugins"
 
 
 def test_a_workers_sinful_edit_is_answered_with_the_plugins_mark_where_the_plugin_holds_the_edit_or_only_hears_it(app: App):
