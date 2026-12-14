@@ -7,6 +7,7 @@ from journal.engine.support.lazy_facts import LazyFacts
 from journal.repositories.scope import Scope
 from journal.support.stage_times import StageTimes
 from journal.config import Config
+from journal.features.messages.support.attachments import FOLDERS
 from journal.features.workers.support.worker_branch import WorkerBranch
 from journal.features.workers.support.worker_resumes import WorkerResumes
 from journal.features.workers.support.worker_worktree import WorkerWorktree
@@ -58,6 +59,7 @@ class WorkersDataReader:
             "idle_workers": lambda: tuple(self.workers.idle_workers()),
             "active_subagents": lambda: sum(1 for s in facts.session_subagent_rows if s.is_running()),
             "subagents": lambda: tuple(facts.session_subagent_rows),
+            "message_attachments": lambda: self.config.files / FOLDERS["messages"],
             "worktrees_root": lambda: (self.config.home / "worktrees").resolve(),
             "worktrees": lambda: tuple(WorkerWorktree(self.branch.folder(w).name, w.row_id, w.name) for w in (*self.workers.open_workers(), *facts.idle_workers)),
             "delivered_workers": lambda: tuple(self.workers.checkable_workers()),
