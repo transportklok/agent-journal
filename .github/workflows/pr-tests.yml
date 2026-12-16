@@ -1,4 +1,4 @@
-# Runs the journal's own test suite on every pull request, on our own build servers.
+# Runs the journal's own test suite on every pull request, on GitHub-hosted runners (agent-journal's exception in AGENTS.md).
 name: PR tests
 
 on:
@@ -15,7 +15,7 @@ permissions:
 jobs:
   tests:
     name: Suite
-    runs-on: ${{ vars.RUNNER_TK_2 || 'tk-2' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
