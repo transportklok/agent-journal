@@ -151,7 +151,9 @@ class CarryBranch:
         """Whether every carry-only commit that touched the file is settled, or names its task ("Task 4310: ...") and origin's line
         names that task too: the work was redone or reworked on its way to origin, so the file differs, but it landed. On 8 Dec tasks
         4310 and 7567 reached origin that way and the carry ref stayed apart from origin for hours."""
-        commits = [line.split(" ", 1) for line in self.git("log", "--format=%H %s", f"{base}..{ref}", "--", path, cwd=checkout).stdout.splitlines()]
+        # The carry ref's own merges of origin name no task, and one that changed the file beside a carry commit kept it from ever
+        # counting as landed (14 Dec: Platform's carry ref clashed with task 9335 settled and its other work on origin).
+        commits = [line.split(" ", 1) for line in self.git("log", "--no-merges", "--format=%H %s", f"{base}..{ref}", "--", path, cwd=checkout).stdout.splitlines()]
         tasks = [TASK_SUBJECT.match(subject) for sha, subject in commits if sha not in settled]
         return bool(commits) and all(task and re.search(rf"\btask {task.group(1)}\b", origin_log) for task in tasks)
 

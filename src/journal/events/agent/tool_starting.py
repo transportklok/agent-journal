@@ -13,6 +13,7 @@ class ToolStarting(AgentEvent):
     call: ToolCall
     shape_runs: int = 0
     folder: str = ""
+    transcript_path: str = ""
 
     def shape_counted(self, runs: int) -> "ToolStarting":
         return replace(self, shape_runs=runs)

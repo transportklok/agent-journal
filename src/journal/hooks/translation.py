@@ -33,7 +33,7 @@ class Translation:
     EVENTS = {
         HookType.SESSION_START: lambda hook, calls, agent: SessionStarted(source=hook.source, folder=hook.folder, agent=agent),
         HookType.USER_PROMPT: lambda hook, calls, agent: PromptSubmitted(prompt=hook.text, agent=agent),
-        HookType.PRE_TOOL_USE: lambda hook, calls, agent: ToolStarting(call=calls.build(hook), folder=hook.folder, agent=agent),
+        HookType.PRE_TOOL_USE: lambda hook, calls, agent: ToolStarting(call=calls.build(hook), folder=hook.folder, transcript_path=hook.transcript_path, agent=agent),
         HookType.POST_TOOL_USE: lambda hook, calls, agent: ToolFinished(call=calls.build(hook), output=hook.output, response=hook.response, agent=agent),
         HookType.POST_TOOL_USE_FAILURE: lambda hook, calls, agent: ToolFailed(call=calls.build(hook), error=hook.error, agent=agent),
         HookType.PRE_COMPACT: lambda hook, calls, agent: Compacting(agent=agent),

@@ -141,6 +141,12 @@ class Worker(Helper):
     def rejections(self) -> int:
         return self.moves.recent_count(REJECTION_MOVE, MERGED)
 
+    def send_backs(self) -> int:
+        return self.moves.recent_count(REJECTION_MOVE, MERGED, DELIVERY_MOVE, *JOB_STARTS)
+
+    def is_retired_or_stopped(self) -> bool:
+        return self.adopted or self.state == WorkerState.STOPPED
+
     def model_measured(self, fit: ModelFit, rejections: int, time: float) -> "Worker":
         measured = self.with_(model_fit=fit)
         if not fit.is_mismatch():

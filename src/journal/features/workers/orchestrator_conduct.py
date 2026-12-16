@@ -80,13 +80,16 @@ class OrchestratorConduct(Conduct):
 
 def own_work_check(state: BaseState, event: ToolStarting, settings: Settings) -> Transition:
     """The orchestrator only coordinates: journal commands, subagents sent in the background, publishing to the user (the
-    Artifact and Claude Docs tools, and reading the page it publishes), reading a skill by its file and its rounds' measuring commands pass, any other tool is
+    Artifact and Claude Docs tools, and reading the page it publishes), reading skills, message attachments and its own
+    persisted tool results, and its rounds' measuring commands pass; any other tool is
     refused; a subagent sent in the foreground goes to the background instead, since in the foreground it holds every message
     of the user's until it ends (2 Dec: ten minutes), and refusing it left the orchestrator sending none at all."""
     call = event.call
     if event.agent.is_main() and not event.subagent and settings.value(WorkersOptions.ORCHESTRATOR_HANDS_OFF) and (secret := secret_run(call)):
         return state.none(WorkersNudges.ORCHESTRATOR_SECRET_RUN_LINE.create(secret=secret))
     if not event.agent.is_main() or event.subagent or not settings.value(WorkersOptions.ORCHESTRATOR_HANDS_OFF) or call.skill_loaded or call.tool in HANDS_FREE_TOOLS or call.tool.startswith(PUBLISHING_TOOL_PREFIXES) or is_coordinating_line(call) or is_publish_read(call) or is_skill_read(call):
+        return state.none()
+    if is_session_read(event):
         return state.none()
     if isinstance(call.operation, SubagentDispatch):
         return state.none() if call.operation.background else replace(state.none(WorkersNudges.ORCHESTRATOR_SUBAGENT_BACKGROUNDED.create()), input_changes=(("run_in_background", True),))
@@ -104,6 +107,28 @@ def is_skill_read(call) -> bool:
 
 def is_publish_read(call) -> bool:
     return isinstance(call.operation, FileRead) and call.operation.path.endswith(PUBLISHED_SUFFIX)
+
+
+def is_session_read(event: ToolStarting) -> bool:
+    operation = event.call.operation
+    if not isinstance(operation, FileRead) or not operation.path:
+        return False
+
+    attachments = event.data.part(WorkersPart).message_attachments
+    transcript = Path(event.transcript_path)
+    try:
+        path = Path(event.folder) / Path(operation.path).expanduser()
+        if not path.is_absolute():
+            return False
+        path = path.resolve()
+        if attachments is not None and attachments in path.parents:
+            return True
+        if not transcript.is_absolute() or not event.session or transcript.name != f"{event.session}.jsonl":
+            return False
+        results = transcript.parent.resolve() / event.session / "tool-results"
+        return results in path.parents
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 def crew_stop(state: BaseState, event: Stop, settings: Settings) -> Transition:

@@ -398,6 +398,7 @@ class WorkerActions:
     def stop(self, n: int, reason: str, actor: Actor) -> Worker:
         with self.runner.lock(n):
             worker = self.workers.save(self.workers.find(n).stopped(self.time_source.moment().timestamp(), reason), actor)
+            self.clock_outs.cancel(n)
             self.runner.stop(worker)
             return worker
 
@@ -429,6 +430,7 @@ class WorkerActions:
     def retired(self, n: int, reason: str, actor: Actor) -> tuple[Worker, str]:
         with self.runner.lock(n):
             worker = self.workers.save(self.workers.find(n).finished(self.time_source.moment().timestamp(), reason), actor)
+            self.clock_outs.cancel(n)
             self.runner.stop(worker)
             self.tasks.release(Ref.build(worker), actor)
         return worker, self.branch.dropped(worker)
