@@ -20,8 +20,8 @@ class WorkerMoves:
     def added(self, word: str, time: float) -> "WorkerMoves":
         return WorkerMoves((*self.steps, (word, time)))
 
-    def recent_count(self, word: str, boundary: str) -> int:
-        boundary_index = max((i for i, (step_word, _) in enumerate(self.steps) if step_word == boundary), default=-1)
+    def recent_count(self, word: str, *boundaries: str) -> int:
+        boundary_index = max((i for i, (step_word, _) in enumerate(self.steps) if step_word in boundaries), default=-1)
         return sum(1 for step_word, _ in self.steps[boundary_index + 1:] if step_word == word)
 
     def spans(self, openings: tuple[str, ...], closings: tuple[str, ...], end: float) -> list[tuple[float, float]]:

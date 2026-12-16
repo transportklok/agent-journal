@@ -38,7 +38,7 @@ class WorkerWatch(Job):
 
     def add(self, worker: Worker) -> None:
         self.watched.append(worker)
-        if worker.is_clocking_out() or (worker.pid > 0 and not self.runner.is_running(worker.pid) and self.was_at_work(worker) and not self.ended_on_its_own(worker)):
+        if not worker.is_retired_or_stopped() and (worker.is_clocking_out() or worker.pid > 0 and not self.runner.is_running(worker.pid) and self.was_at_work(worker) and not self.ended_on_its_own(worker)):
             self.cut_off.add(worker.id)
 
     def was_at_work(self, worker: Worker) -> bool:

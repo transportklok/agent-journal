@@ -10,7 +10,11 @@ class ClockOutRun:
     def __init__(self, clock_out: Callable[[], int], continued: Callable[[], None], refused: Callable[[str], None]) -> None:
         self.clock_out, self.continued, self.refused = clock_out, continued, refused
         self.lock, self.ended = threading.Lock(), threading.Event()
-        self.is_left, self.code, self.error = False, 0, None
+        self.is_left, self.is_cancelled, self.code, self.error = False, False, 0, None
+
+    def cancel(self) -> None:
+        """The clock-out of a worker stopped or retired ends without handing its refusal on."""
+        self.is_cancelled = True
 
     def run(self) -> None:
         try:
@@ -20,7 +24,7 @@ class ClockOutRun:
         with self.lock:
             self.ended.set()
             is_left = self.is_left
-        if is_left and self.error is not None and not isinstance(self.error, RestartHold):
+        if is_left and not self.is_cancelled and self.error is not None and not isinstance(self.error, RestartHold):
             self.refused(str(self.error))
 
     def answer(self, seconds: float) -> int | None:
