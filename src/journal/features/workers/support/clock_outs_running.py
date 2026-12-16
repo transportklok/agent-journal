@@ -39,6 +39,13 @@ class ClockOutsRunning:
             if self.workers.get(worker) is run:
                 del self.workers[worker]
 
+    def cancel(self, worker: int) -> None:
+        """The running clock-out of the worker, if any, will not send the worker back when it ends."""
+        with self.lock:
+            run = self.workers.get(worker)
+        if run is not None:
+            run.cancel()
+
     def is_running(self, worker: int) -> bool:
         with self.lock:
             return worker in self.workers
