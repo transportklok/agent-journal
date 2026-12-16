@@ -39,6 +39,8 @@ DELIVERY_REFUSAL = "your tests passed, but a plugin held your work before it rea
 CONTINUES = "your clock-out continues on the journal{turn}: the journal hands your work in when the tests pass and tells you if they fail, so end your turn now; if the journal restarts first, the turn is lost and the journal starts you again to clock out once more, and then you clock out again"
 SENT_BACK = "Your clock-out, which went on in the journal after it answered you, did not stand. Fix what it found, then clock out again:"
 UNTRACKED_REFUSAL = "your branch adds {files}, which lie untracked in the checkout and differ from your copies, so git cannot take your work in; the route is yours: copy the checkout's copy over yours unchanged (cp {checkout}/<file> <file> in your worktree), and clock out: a checkout copy your branch holds byte for byte blocks nothing, and the merge sets it aside; a change of your own to them comes after, in a job sent to you"
+SEND_BACK_LIMIT = 10
+SEND_BACK_CAPPED = "its clock-out was sent back {limit} times in a row and is not sent back again; the agent that sent it decides: {refusal}"
 UNSENT = "its clock-out did not stand and it could not be sent back ({reason}): {refusal}"
 
 class DepartureCommand(Command):
@@ -75,6 +77,12 @@ class DepartureCommand(Command):
 
     def sent_back(self, worker: int, refusal: str) -> None:
         if not self.tasks.holder_task_ids(Ref(Worker.table(), worker)):
+            return
+        held = self.workers.find(worker)
+        if held.is_retired_or_stopped():
+            return
+        if held.send_backs() >= SEND_BACK_LIMIT:
+            self.workers.save(held.unfinished(self.time_source.seconds(), SEND_BACK_CAPPED.format(limit=SEND_BACK_LIMIT, refusal=refusal)), Actor.system())
             return
         try:
             self.actions.redo(worker, f"{SENT_BACK}\n{refusal}", Actor.system())
