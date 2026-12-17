@@ -1674,7 +1674,7 @@ def test_the_plugin_protocol_sends_one_line_and_reads_one_back(app: App):
     protocol = app.container.get(Protocol)
     from journal.providers.claude import Claude
     tool = json.loads(protocol.event_line(ToolStarting(agent=agent_row(app), call=Claude().call("Bash", {"command": "ls"}, frozenset(), CLASSIFIER)).placed(agent_row(app, "s1", 1, "claude"), 0.2, 0.0), "main", "working"))
-    assert (tool["v"], tool["event"], tool["session"], tool["state"], tool["data"]) == (1, "tool_starting", "s1", "working", {"boot_wait_seconds": 0.0, "tool_use": 0, "hook_key": "", "tool": "Bash", "input": {"command": "ls"}, "operation": {"kind": "shell line", "command": "ls", "shell": "", "flag": ""}, "command": "ls", "parts": [{"text": "ls", "is_journal": False, "writes": False, "files": [], "reads_output": False, "read_shape": "ls", "classification": {"command_type": "search", "effects": ["reads_files"], "uncertain": False, "label": "listing"}, "shape": "ls"}], "is_journal": False, "writes": False, "written_paths": [], "read_paths": [], "file_lines": 0, "skill_loaded": "", "work": "searching", "table_version": CLASSIFIER.version, "shape": "ls", "name": "ls", "shape_runs": 0, "folder": ""}), "an agent event: its name, where it happened and the call's one reading, flat, as a plugin reads it, with the folder it runs in"
+    assert (tool["v"], tool["event"], tool["session"], tool["state"], tool["data"]) == (1, "tool_starting", "s1", "working", {"boot_wait_seconds": 0.0, "tool_use": 0, "hook_key": "", "tool": "Bash", "input": {"command": "ls"}, "operation": {"kind": "shell line", "command": "ls", "shell": "", "flag": ""}, "command": "ls", "parts": [{"text": "ls", "is_journal": False, "writes": False, "files": [], "reads_output": False, "read_shape": "ls", "classification": {"command_type": "search", "effects": ["reads_files"], "uncertain": False, "label": "listing"}, "shape": "ls"}], "is_journal": False, "writes": False, "written_paths": [], "read_paths": [], "file_lines": 0, "skill_loaded": "", "work": "searching", "table_version": CLASSIFIER.version, "shape": "ls", "name": "ls", "shape_runs": 0, "folder": "", "transcript_path": ""}), "an agent event: its name, where it happened and the call's one reading, flat, as a plugin reads it, with the folder it runs in"
     row = json.loads(protocol.event_line(Created(model=Task(id=7, environment_id=1, title="t"), actor=Actor.plugin("echo")), "main"))
     assert row["event"] == "tasks.created" and row["data"] == {"table": "tasks", "id": 7, "by": "plugin:echo"}, "a row event: its table, its number and who wrote it"
     assert protocol.parsed_answer("").answer == "allow", "an empty answer lets the event through"
@@ -1711,6 +1711,14 @@ def test_a_plugins_processes_run_with_the_path_the_users_login_shell_has(app: Ap
 def echo_heard(app, name="echo") -> list[str]:
     file = app.config.home / "plugin-data" / name / "heard.jsonl"
     return [json.loads(line)["event"] for line in file.read_text().splitlines()] if file.is_file() else []
+
+
+def echo_heard_count(app, name: str, count: int) -> list[str]:
+    """What the echo plugin heard, once it holds count events: its process writes them after the queue has drained."""
+    began = timing.time()
+    while len(echo_heard(app, name)) < count and timing.time() - began < 10:
+        timing.sleep(0.05)
+    return echo_heard(app, name)
 
 
 def test_a_subagents_event_reaches_a_plugin_and_is_held_only_at_a_tool(app: App):
@@ -4030,12 +4038,12 @@ def test_a_workers_edit_reaches_the_plugin_that_asks_for_workers_and_not_the_one
     worker("PreToolUse", tool_name="Edit", tool_input=edit)
     worker("PostToolUse", tool_name="Edit", tool_input=edit, tool_response=patch)
     app.container.get(ListenerQueue).drain()
-    assert echo_heard(app, "asks") == ["file_edited"], "the plugin whose manifest says file_edited reaches workers hears the worker's edit"
+    assert echo_heard_count(app, "asks", 1) == ["file_edited"], "the plugin whose manifest says file_edited reaches workers hears the worker's edit"
     assert echo_heard(app, "silent") == [], "the one that does not ask is left out"
     hook(app, "PreToolUse", tool_name="Edit", tool_input=edit)
     hook(app, "PostToolUse", tool_name="Edit", tool_input=edit, tool_response=patch)
     app.container.get(ListenerQueue).drain()
-    assert echo_heard(app, "silent") == ["file_edited"] and echo_heard(app, "asks") == ["file_edited", "file_edited"], "the main agent's edit reaches both, as before"
+    assert echo_heard_count(app, "silent", 1) == ["file_edited"] and echo_heard_count(app, "asks", 2) == ["file_edited", "file_edited"], "the main agent's edit reaches both, as before"
     from journal.events.agent.tool_starting import ToolStarting
     from journal.features.plugins.support.plugin_relay import PluginRelay
     from journal.models.agent import Agent

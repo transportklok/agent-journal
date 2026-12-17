@@ -186,7 +186,9 @@ def test_a_worker_with_no_changes_left_to_merge_is_taken_in_without_moving_the_c
         git(worktree, "commit", "-qam", "worker's patch")
 
     with scope.environment(1):
-        assert branch.pending(worker) == [repository]
+        # A worker with no commit of its own has nothing to take in: what it sits on is counted from the commit its branch was cut at
+        # (task 7035), so only a worker holding a patch of its own is pending.
+        assert branch.pending(worker) == ([repository] if delivered_patch else [])
         assert branch.merge_commit(worker) == ""
 
     assert git(worktree, "rev-parse", "HEAD") == upstream
