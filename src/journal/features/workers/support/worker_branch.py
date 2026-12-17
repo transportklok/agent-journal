@@ -300,25 +300,32 @@ class WorkerBranch:
         if not folder.is_dir():
             return []
         own = {str(repository.folder) for repository in self.repositories(worker)}
-        return [entry for name in self.inner_folders() if name not in own and (folder / name).exists() for entry in self.unsaved(folder / name, name)]
+        return [entry for name in self.inner_folders() if name not in own and (folder / name).exists() for entry in self.unsaved(folder / name, name, self.base_tips(worker, name))]
 
-    def unsaved(self, folder: Path, name: str) -> list[str]:
-        """The uncommitted and untracked files of the repository at the folder and its commits on no remote branch; the folder itself when git cannot read it as a repository; nothing for an empty folder, an uninitialised submodule."""
+    def base_tips(self, worker: Worker, name: str) -> tuple[str, ...]:
+        """The tips of the base checkout a worktree of repository name is cut from, its HEAD and its carry ref: the commits they hold came with the base, so they are not the worker's."""
+        checkout = self.inner_checkout(worker, name)
+        refs = ("HEAD", self.carry.ref(checkout)) if self.carry.is_on() else ("HEAD",)
+        tips = (self.git("rev-parse", "-q", "--verify", f"{ref}^{{commit}}", cwd=checkout).stdout.strip() for ref in refs)
+        return tuple(tip for tip in tips if tip)
+
+    def unsaved(self, folder: Path, name: str, held: tuple[str, ...] = ()) -> list[str]:
+        """The uncommitted and untracked files of the repository at the folder and its commits on no remote branch and in none of the held tips; the folder itself when git cannot read it as a repository; nothing for an empty folder, an uninitialised submodule."""
         if folder.is_dir() and not (folder / ".git").exists() and not any(folder.iterdir()):
             return []
         if not (folder / ".git").exists() or self.git("rev-parse", "--verify", "-q", "HEAD", cwd=folder).returncode != 0:
             return [f"{name}/"]
-        return [f"{name}/{file}" for file in self.status_files(folder)] + [f"{name} commit {commit[:9]}" for commit in self.unpushed(folder)]
+        return [f"{name}/{file}" for file in self.status_files(folder)] + [f"{name} commit {commit[:9]}" for commit in self.unpushed(folder, held)]
 
-    def unpushed(self, folder: Path) -> list[str]:
-        """The commits of the folder's HEAD that no remote branch holds, nor a remote commit made since that carries the same patch."""
-        log = self.git("log", "--no-merges", "--format=%ct", "HEAD", "--not", "--remotes", cwd=folder)
+    def unpushed(self, folder: Path, held: tuple[str, ...] = ()) -> list[str]:
+        """The commits of the folder's HEAD that no remote branch holds, nor a remote commit made since that carries the same patch, nor a held tip."""
+        log = self.git("log", "--no-merges", "--format=%ct", "HEAD", "--not", "--remotes", *held, cwd=folder)
         if log.returncode:
             raise Rejection(f"git cannot read commits in {folder}: {log.stderr.strip()}")
         dates = [int(date) for date in log.stdout.split()]
         if not dates:
             return []
-        own = self.patch_ids(folder, "HEAD", "--not", "--remotes")
+        own = self.patch_ids(folder, "HEAD", "--not", "--remotes", *held)
         pushed = self.patch_ids(folder, f"--since={min(dates)}", "--remotes", "--not", "HEAD")
         return [commit for patch, commit in own.items() if patch not in pushed]
 
