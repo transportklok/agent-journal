@@ -46,6 +46,8 @@ STALLED_STATUS = -4
 # what a worker whose resumed session never started is told as its job is launched again in a fresh session
 FRESH_START_BRIEF = ("Your last session could not be resumed: its agent never started. This is a fresh session on the same job, in the same "
                      "worktree, with what you changed and committed so far in place: read it before you go on.")
+# what a worker whose run ended on a normal end of turn without a clock-out is told as its session is resumed, once
+CLOCK_OUT_NUDGE = "Your clock-out has not stood; run journal clock-out now"
 ENDINGS = {TIMEOUT_STATUS: "stopped after {minutes:g} minutes without ending: {report}", END_UNWATCHED: "{report}", ERROR_STATUS: "failed: {report}", STALLED_STATUS: STALLED_START_END + " its session in {start:g} minutes, twice: {report}"}
 
 
@@ -214,11 +216,17 @@ class WorkerRunner:
         if current.is_mid_turn() and moved_task:
             self.workers.save(current.queue_turn_ended(self.time_source.seconds(), moved_task), actor)
             return
+        if self.is_nudgeable(current, code):
+            self.start(self.workers.save(current.clock_out_nudged(CLOCK_OUT_NUDGE, self.time_source.seconds()), actor), actor)
+            return
         if not self.awaits_report(current):
             self.close(current, outcome, actor)
             return
         current = current.with_(touched_paths=self.branch.touched(current))
         self.reported(current, outcome, ". ".join(part for part in (self.branch.summary(current), self.reports.queue_line(current)) if part), actor)
+
+    def is_nudgeable(self, current: Worker, code: int) -> bool:
+        return code == 0 and bool(current.resume) and current.is_mid_turn() and not current.is_clock_out_nudged() and bool(self.tasks.holder_task_ids(Ref.build(current)))
 
     def cost_recorded(self, worker: Worker, cost: float, actor: Actor) -> Worker:
         if not cost:
