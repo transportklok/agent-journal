@@ -10,6 +10,7 @@ TASK_SUBJECT = re.compile(r"Task (\d+):")
 SAVED_REF = "refs/journal/saved/carry"
 SETTLED_NOTES = "refs/notes/journal/settled"
 REMOTE = "origin"
+ZERO = "0" * 40
 GIT_TIMEOUT_SECONDS = 30
 FETCH_TIMEOUT_SECONDS = 120
 
@@ -35,14 +36,15 @@ class CarryBranch:
     def ref(self, checkout: Path) -> str:
         return f"{CARRY_REF}/{self.git('rev-parse', '--abbrev-ref', 'HEAD', cwd=checkout).stdout.strip()}"
 
-    def refreshed(self, checkout: Path) -> str:
+    def refreshed(self, checkout: Path, attempts: int = 3) -> str:
         """Fast-forward the checkout's branch to origin's and bring the carry ref up to what origin's branch merged, or name the carry-only commits that keep it from origin."""
         if not self.is_on():
             return ""
         ref = self.ref(checkout)
         remote = self.fetched(checkout)
-        if not self.is_commit(checkout, ref):
-            self.moved(checkout, ref, remote or "HEAD", f"start the carry branch at {remote or 'HEAD'}")
+        before = self.rev(checkout, ref)
+        if before == ZERO:
+            self.moved(checkout, ref, remote or "HEAD", f"start the carry branch at {remote or 'HEAD'}", old=ZERO)
         if not remote:
             return ""
         if self.is_ancestor(checkout, "HEAD", remote):
@@ -50,12 +52,15 @@ class CarryBranch:
         if self.is_ancestor(checkout, remote, ref):
             return ""
         if self.is_ancestor(checkout, ref, remote):
-            self.moved(checkout, ref, remote, f"fast-forward to {remote}")
+            if self.moved(checkout, ref, remote, f"fast-forward to {remote}", old=self.rev(checkout, ref)).returncode != 0 and attempts > 1:
+                return self.refreshed(checkout, attempts - 1)
             return ""
         if self.holds_settled(checkout, ref, remote) and not self.unshipped(checkout, ref, remote):
             return self.diverged(checkout, ref, remote)
         if self.origin_merged(checkout, ref, remote):
             return ""
+        if attempts > 1 and self.rev(checkout, ref) != before:
+            return self.refreshed(checkout, attempts - 1)
         return self.diverged(checkout, ref, remote)
 
     def fetched(self, checkout: Path) -> str:
@@ -105,12 +110,13 @@ class CarryBranch:
         return remote
 
     def origin_merged(self, checkout: Path, ref: str, remote: str) -> bool:
-        """Merge origin's branch into the carry ref without a worktree; a conflict leaves the carry ref where it was."""
+        """Merge origin's branch into the carry ref without a worktree; a conflict, or a carry ref that moved meanwhile, leaves it where it was."""
+        old = self.rev(checkout, ref)
         tree = self.git("merge-tree", "--write-tree", ref, remote, cwd=checkout)
         if tree.returncode != 0:
             return False
         commit = self.git("commit-tree", tree.stdout.split()[0], "-p", ref, "-p", remote, "-m", f"Take in what {remote} merged", cwd=checkout)
-        return commit.returncode == 0 and self.moved(checkout, ref, commit.stdout.strip(), f"take in {remote}").returncode == 0
+        return commit.returncode == 0 and self.moved(checkout, ref, commit.stdout.strip(), f"take in {remote}", old=old).returncode == 0
 
     def diverged(self, checkout: Path, ref: str, remote: str) -> str:
         """Move a carry ref that cannot merge origin's branch to origin's tip when origin holds every carry-only patch, its old tip kept under the saved refs; else name the carry-only commits origin lacks."""
@@ -171,11 +177,16 @@ class CarryBranch:
         ref = self.ref(checkout)
         if not self.is_ancestor(checkout, ref, tip):
             return f"{ref}, which moved under its branch"
-        moved = self.moved(checkout, ref, tip, f"worker merge {tip[:9]}")
+        moved = self.moved(checkout, ref, tip, f"worker merge {tip[:9]}", old=self.rev(checkout, ref))
         return "" if moved.returncode == 0 else (moved.stderr.strip().splitlines() or [f"git refused to move {ref}"])[-1]
 
-    def moved(self, checkout: Path, ref: str, to: str, reason: str) -> subprocess.CompletedProcess:
-        return self.git("update-ref", "--create-reflog", "-m", reason, ref, to, cwd=checkout)
+    def moved(self, checkout: Path, ref: str, to: str, reason: str, old: str = "") -> subprocess.CompletedProcess:
+        """Move ref to a commit; given the commit the caller read it at, git refuses when another process moved it since, so no merge is lost."""
+        return self.git("update-ref", "--create-reflog", "-m", reason, ref, to, *([old] if old else []), cwd=checkout)
+
+    def rev(self, checkout: Path, ref: str) -> str:
+        """The commit ref names, or the zero id when it does not exist yet."""
+        return self.git("rev-parse", "-q", "--verify", f"{ref}^{{commit}}", cwd=checkout).stdout.strip() or ZERO
 
     def is_ancestor(self, checkout: Path, ancestor: str, descendant: str) -> bool:
         return self.git("merge-base", "--is-ancestor", ancestor, descendant, cwd=checkout).returncode == 0

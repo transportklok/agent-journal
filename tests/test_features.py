@@ -5485,6 +5485,19 @@ def test_a_worktree_with_an_unpushed_commit_in_a_nested_repository_folder_is_kep
     assert "stays" in outcome and f"mobile commit {commit[:9]}" in outcome and folder.is_dir(), outcome
 
 
+def test_a_commit_a_foreign_worktree_came_with_from_its_base_is_no_work_to_lose_but_the_workers_own_is(app: App, monkeypatch):
+    """Worker 10044: a worktree of mobile, trackmijn and autoscaling cut from bases holding commits on no remote refused its clock-out."""
+    root = workspace_made(app, ("platform", "mobile"))
+    _, folder, _ = worktree_worker(app, monkeypatch, "platform totals")
+    git_run(root / "mobile", "update-ref", "refs/remotes/origin/main", "HEAD")
+    committed(root / "mobile", "base.php", "<?php // a commit of the base, on no remote\n")
+    git_run(root / "mobile", "worktree", "add", "-q", "--detach", str(folder / "mobile"))
+    branch = app.container.get(WorkerBranch)
+    assert branch.other_repository_work(worker_row(app)) == [], "what the worktree was cut with is the base's"
+    own = committed(folder / "mobile", "totals.php", "<?php // totals\n")
+    assert branch.other_repository_work(worker_row(app)) == [f"mobile commit {own[:9]}"], "the worker's own commit still counts"
+
+
 def docker_listing(app: App, monkeypatch, mounts: str) -> None:
     """A docker on the PATH that lists one running container with the mounts given, one tab-separated line of its name and sources, or none when they are empty."""
     folder = app.config.root.parent / "fake-docker"

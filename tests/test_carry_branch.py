@@ -403,3 +403,38 @@ def test_a_commit_of_another_branch_lies_off_the_checkouts_line(tmp_path, carry)
     git(workspace.checkout, "checkout", "-q", "main")
 
     assert not carry.holds(workspace.checkout, other)
+
+
+def test_a_carry_ref_a_worker_merge_moved_during_a_refresh_is_not_overwritten(tmp_path, carry, monkeypatch):
+    """The refresh read the carry ref, a worker's merge moved it, and the fast-forward to origin then dropped the merge."""
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    workspace.origin_committed("on origin\n")
+    moved: list[str] = []
+    calls = [0]
+    real = CarryBranch.rev
+
+    def rev_then_a_merge(self, checkout, ref):
+        found = real(self, checkout, ref)
+        calls[0] += 1
+        if calls[0] == 2:
+            moved.append(workspace.carried(self, "a worker's merge\n"))
+        return found
+
+    monkeypatch.setattr(CarryBranch, "rev", rev_then_a_merge)
+
+    carry.refreshed(workspace.checkout)
+
+    assert moved and is_ancestor(workspace.checkout, moved[0], carry.ref(workspace.checkout)), "the worker's merge is still on the carry ref"
+
+
+def test_moving_the_carry_ref_from_a_stale_read_is_refused_and_leaves_it_where_it_is(tmp_path, carry):
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    stale = carry.rev(workspace.checkout, carry.ref(workspace.checkout))
+    tip = workspace.carried(carry, "moved\n")
+
+    refused = carry.moved(workspace.checkout, carry.ref(workspace.checkout), stale, "late", old=stale)
+
+    assert refused.returncode != 0
+    assert git(workspace.checkout, "rev-parse", carry.ref(workspace.checkout)) == tip
