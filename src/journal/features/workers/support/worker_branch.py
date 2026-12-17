@@ -319,6 +319,7 @@ class WorkerBranch:
 
     def unpushed(self, folder: Path, held: tuple[str, ...] = ()) -> list[str]:
         """The commits of the folder's HEAD that no remote branch holds, nor a remote commit made since that carries the same patch, nor a held tip."""
+        held = tuple(tip for tip in held if self.git("cat-file", "-e", f"{tip}^{{commit}}", cwd=folder).returncode == 0)
         log = self.git("log", "--no-merges", "--format=%ct", "HEAD", "--not", "--remotes", *held, cwd=folder)
         if log.returncode:
             raise Rejection(f"git cannot read commits in {folder}: {log.stderr.strip()}")
