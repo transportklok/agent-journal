@@ -52,6 +52,7 @@ RUN_LIMIT_END = "stopped after"
 # how a run whose agent never started its session says it ended, and the move that launches the job once more after the first such run
 STALLED_START_END = "never started"
 START_RETRY_MOVE = "launched again after a stalled start"
+CLOCK_OUT_NUDGE_MOVE = "told its clock-out has not stood"
 LIMITED_MOVE = "stopped at the usage limit"
 RUN_LIMIT_REASON = "run limit"
 # the move that hands a worker a point back, the one that takes its work in, and its clock-out
@@ -213,6 +214,12 @@ class Worker(Helper):
 
     def is_start_retried(self) -> bool:
         return self.moves.latest((START_RETRY_MOVE, *JOB_STARTS, QUEUE_MOVE, REJECTION_MOVE)) == START_RETRY_MOVE
+
+    def clock_out_nudged(self, brief: str, time: float) -> "Worker":
+        return self.moved(CLOCK_OUT_NUDGE_MOVE, time).with_(brief=brief, pid=0, began=0.0)
+
+    def is_clock_out_nudged(self) -> bool:
+        return self.moves.latest((CLOCK_OUT_NUDGE_MOVE, *JOB_STARTS, QUEUE_MOVE, REJECTION_MOVE)) == CLOCK_OUT_NUDGE_MOVE
 
     def queue_turn_ended(self, time: float, task: int) -> "Worker":
         return self.moved(QUEUE_TURN_END, time).with_(state=WorkerState.UNFINISHED, pid=0, token_hash="").with_event(WorkerQueueTurnEnded(environment_id=self.environment_id, time=time, worker=self.mention(), task=task))

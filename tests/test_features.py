@@ -8721,3 +8721,49 @@ def test_a_workers_inner_worktree_is_cut_from_origins_tip_when_the_projects_chec
     _, folder, _ = worktree_worker(app, monkeypatch, "platform totals")
     assert (folder / "platform" / "ahead.php").is_file()
     assert not (root / "platform" / "ahead.php").exists()
+
+
+def test_a_worker_whose_run_ends_normally_without_clocking_out_is_resumed_once_before_it_ends_unfinished(app: App, monkeypatch):
+    from journal.features.workers.support.worker_runner import CLOCK_OUT_NUDGE
+    launched = []
+    monkeypatch.setattr(WorkerRunner, "start", lambda self, worker, actor: launched.append(worker))
+    console = app.console()
+    hook(app, "SessionStart")
+    console.run(["task", "create", "the parser", "--brief", "the parser is written"], AGENT)
+    console.run(["worker", "dispatch", "Lady Lovelace", "--task", "1", "--changes", "the files of its task", "--tests", "Scoped tests", "--profile", "journal-medior", "--model", "sonnet"], AGENT)
+    runner = app.container.get(WorkerRunner)
+    with app.container.get(Scope).environment(MAIN):
+        workers = app.container.get(Workers)
+        launched.clear()
+        worker = workers.save(workers.find(1).with_(token_hash="h", resume="s-1"), Actor.system())
+        runner.finish(worker, 0, Actor.agent("s1"))
+        nudged = workers.find(1)
+        assert nudged.state == WorkerState.DISPATCHED and nudged.is_clock_out_nudged(), "a normal end of turn without a clock-out resumes the worker instead of ending it"
+        assert [w.brief for w in launched] == [CLOCK_OUT_NUDGE] and launched[0].resume == "s-1", "once, in its own session, with the clock-out reminder"
+        runner.finish(workers.save(nudged.with_(token_hash="h"), Actor.system()), 0, Actor.agent("s1"))
+        assert workers.find(1).state == WorkerState.UNFINISHED and len(launched) == 1, "a second such end is reported as ended without clocking out"
+
+
+def test_a_failed_run_is_not_resumed_with_the_clock_out_reminder(app: App, monkeypatch):
+    from journal.features.workers.support.worker_runner import TIMEOUT_STATUS
+    launched = []
+    monkeypatch.setattr(WorkerRunner, "start", lambda self, worker, actor: launched.append(worker))
+    console = app.console()
+    hook(app, "SessionStart")
+    console.run(["task", "create", "the parser", "--brief", "the parser is written"], AGENT)
+    console.run(["worker", "dispatch", "Lady Lovelace", "--task", "1", "--changes", "the files of its task", "--tests", "Scoped tests", "--profile", "journal-medior", "--model", "sonnet"], AGENT)
+    runner = app.container.get(WorkerRunner)
+    with app.container.get(Scope).environment(MAIN):
+        workers = app.container.get(Workers)
+        launched.clear()
+        runner.finish(workers.save(workers.find(1).with_(token_hash="h", resume="s-1"), Actor.system()), TIMEOUT_STATUS, Actor.agent("s1"))
+        assert workers.find(1).state == WorkerState.UNFINISHED and launched == [], "a run that timed out ends unfinished at once"
+
+
+def test_the_rebase_line_a_worker_is_sent_says_its_clock_out_has_not_stood():
+    from journal.features.workers.support.worker_rebase import WorkerRebase
+    clean = WorkerRebase.worker_line("abc123", "")
+    clash = WorkerRebase.worker_line("abc123", "conflict in app.php")
+    for line in (clean, clash):
+        assert "clock-out has not stood" in line and "run journal clock-out again" in line, line
+        assert "Go on with your task" not in line, line
