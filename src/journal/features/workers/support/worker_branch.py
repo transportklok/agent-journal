@@ -16,7 +16,7 @@ from journal.support.listener_queue import ListenerQueue
 from journal.support.inner_repositories import InnerRepositories
 from journal.support.timed_git import TimedGit
 from journal.support.rejection import Rejection
-from journal.support.worktree_refs import BASES_REF, TIPS_REF
+from journal.support.worktree_refs import BASES_REF, SAVED_REF, TIPS_REF
 from journal.support.worktree import Worktree
 from journal.support.worktree_failure import WorktreeFailure
 from journal.repositories.environments import Environments
@@ -234,6 +234,18 @@ class WorkerBranch:
             self.missing_bases.add((checkout, branch))
             return None
         return path
+
+    def kept_ref(self, checkout: Path, worker: Worker, root: str) -> str:
+        """The ref under root that holds the worker's kept work in the checkout, empty when none does."""
+        ref = f"{root}/{self.folder(worker).name}"
+        return ref if self.git("rev-parse", "--verify", "-q", f"{ref}^{{commit}}", cwd=checkout).returncode == 0 else ""
+
+    def saved_restored(self, path: Path, worker: Worker) -> bool:
+        """Puts the worker's saved uncommitted files back as plain edits in its restored worktree at path, when they were saved on top of the commit it stands on."""
+        ref = self.kept_ref(path, worker, SAVED_REF)
+        if not ref or self.git("rev-parse", f"{ref}^", cwd=path).stdout.strip() != self.git("rev-parse", "HEAD", cwd=path).stdout.strip():
+            return False
+        return self.git("read-tree", "--reset", "-u", ref, cwd=path).returncode == 0 and self.git("reset", "-q", cwd=path).returncode == 0
 
     def brief_folders(self, brief: str) -> tuple[str, ...]:
         """The inner repositories the brief names, those whose line is paired with a base it names, and those the project's skill links point into, so a worker's skills never dangle."""
@@ -759,7 +771,8 @@ class WorkerBranch:
         repositories = self.repositories(worker)
         for repository in repositories:
             tip = self.tip(repository, worker)
-            if self.is_commit(repository, tip):
+            kept = self.kept_ref(repository.checkout, worker, TIPS_REF)
+            if self.is_commit(repository, tip) and (not kept or self.git("merge-base", "--is-ancestor", kept, tip, cwd=repository.checkout).returncode == 0):
                 self.git("update-ref", f"{TIPS_REF}/{folder.name}", tip, cwd=repository.checkout)
         self.removed(folder, self.name(worker), [repository.checkout for repository in repositories])
         return f"its worktree and branch are removed; its last commit is kept as {TIPS_REF}/{folder.name}"

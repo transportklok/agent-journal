@@ -29,6 +29,7 @@ from journal.repositories.tasks import Tasks
 from journal.models.support.ref import Ref
 from journal.repositories.environments import Environments
 from journal.support.worktree import Worktree
+from journal.support.worktree_refs import SAVED_REF, TIPS_REF
 from journal.features.workers.support.worker_libraries import WorkerLibraries
 from journal.features.workers.support.worktree_commands import WorktreeCommands
 from journal.support.worktree_failure import WorktreeFailure
@@ -47,7 +48,12 @@ STALLED_STATUS = -4
 FRESH_START_BRIEF = ("Your last session could not be resumed: its agent never started. This is a fresh session on the same job, in the same "
                      "worktree, with what you changed and committed so far in place: read it before you go on.")
 # what a worker whose run ended on a normal end of turn without a clock-out is told as its session is resumed, once
-WORKTREE_RESTORED = "The folder of your worktree, {folder}, was gone; the journal put it back from your branch {branch}, with every commit of yours. Uncommitted files you had are not in it; check git status before you go on.\n\n"
+WORKTREE_RESTORED = "The folder of your worktree, {folder}, was gone; the journal put it back from {source}. {files} Check git status before you go on.\n\n"
+RESTORED_FROM_BRANCH = "your branch {branch}, with every commit of yours"
+RESTORED_FROM_TIP = "your kept commit {tip}, since your branch {branch} was gone too"
+RESTORED_FROM_NOTHING = "the project's tip, since no branch or kept commit of yours was left: none of your earlier work came back, so work you did before is lost from this worktree"
+FILES_SAVED = "The uncommitted files you had are back in it."
+FILES_LOST = "No saved uncommitted files were found."
 CLOCK_OUT_NUDGE = "Your clock-out has not stood; run journal clock-out now"
 ENDINGS = {TIMEOUT_STATUS: "stopped after {minutes:g} minutes without ending: {report}", END_UNWATCHED: "{report}", ERROR_STATUS: "failed: {report}", STALLED_STATUS: STALLED_START_END + " its session in {start:g} minutes, twice: {report}"}
 
@@ -85,8 +91,19 @@ class WorkerRunner:
         folder = self.branch.folder(worker)
         if not worker.worktree or (folder.is_dir() and all((folder / name / ".git").exists() for name in worker.repositories)):
             return "", worker.repositories
+        source, files = self.restoration_source(worker), FILES_SAVED if self.branch.kept_ref(self.branch.checkout(worker), worker, SAVED_REF) else FILES_LOST
         repositories = self.renewed(worker, worker.brief or "")
-        return WORKTREE_RESTORED.format(folder=folder, branch=self.branch.name(worker)), repositories
+        return WORKTREE_RESTORED.format(folder=folder, source=source, files=files), repositories
+
+    def restoration_source(self, worker: Worker) -> str:
+        """What the worker's worktree is put back from: its branch, else its kept commit, else only the project's tip."""
+        checkout, name = self.branch.checkout(worker), self.branch.name(worker)
+        if self.branch.git("rev-parse", "--verify", "-q", f"refs/heads/{name}", cwd=checkout).returncode == 0:
+            return RESTORED_FROM_BRANCH.format(branch=name)
+        tip = self.branch.kept_ref(checkout, worker, TIPS_REF)
+        if tip:
+            return RESTORED_FROM_TIP.format(tip=self.branch.git("rev-parse", "--short", tip, cwd=checkout).stdout.strip(), branch=name)
+        return RESTORED_FROM_NOTHING
 
     def hook_settings(self, worker: Worker) -> Path:
         folder = self.branch.place(worker)
@@ -341,7 +358,8 @@ class WorkerRunner:
         if self.branch.git("rev-parse", "--verify", "-q", f"refs/heads/{name}", cwd=checkout).returncode == 0:
             self.added(worker, str(folder), name)
         else:
-            self.added(worker, "-b", name, str(folder), "HEAD")
+            self.added(worker, "-b", name, str(folder), self.branch.kept_ref(checkout, worker, TIPS_REF) or "HEAD")
+            self.branch.saved_restored(folder, worker)
         return self.inner_worktrees(worker, names)
 
     def inner_worktrees(self, worker: Worker, names: tuple[str, ...]) -> tuple[str, ...]:
@@ -358,10 +376,12 @@ class WorkerRunner:
         if (path / ".git").exists():
             return not self.branch.is_foreign(WorkerRepository(checkout, path, Path(name)))
         self.branch.worktree_list_pruned(checkout)
+        kept = ""
         if self.branch.git("rev-parse", "--verify", "-q", f"refs/heads/{branch}", cwd=checkout).returncode == 0:
             argv = (str(path), branch)
         elif self.branch.git("rev-parse", "--verify", "-q", "HEAD", cwd=checkout).returncode == 0:
-            argv = ("-b", branch, str(path), self.branch.cut_tip(checkout, worker))
+            kept = self.branch.kept_ref(checkout, worker, TIPS_REF)
+            argv = ("-b", branch, str(path), kept or self.branch.cut_tip(checkout, worker))
         else:
             return False
         try:
@@ -370,6 +390,8 @@ class WorkerRunner:
             raise WorktreeFailure(worker.name, f"{name} took longer than {expired.timeout:.0f} seconds to check out") from expired
         if outcome.returncode != 0:
             raise WorktreeFailure(worker.name, f"{name}: {outcome.stderr.strip()}")
+        if kept:
+            self.branch.saved_restored(path, worker)
         return True
 
     def added(self, worker: Worker, *argv: str) -> None:

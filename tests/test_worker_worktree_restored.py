@@ -3,7 +3,9 @@ from pathlib import Path
 from journal.app import App
 from journal.config import Config
 from journal.features.workers.support.worker_runner import WorkerRunner
+from journal.features.workers.support.worktree_save import WorktreeSave
 from journal.models.worker import Worker
+from journal.support.worktree_refs import SAVED_REF, TIPS_REF
 from tests.test_carry_branch import Workspace, git
 
 
@@ -47,3 +49,59 @@ def test_a_branch_checked_out_in_another_workers_removed_folder_is_never_the_bas
         base = branch.base_checkout(workspace.checkout, "website", "feature/line")
 
     assert base is not None and base.is_dir() and base != removed, "the stale worktree entry is pruned and the base is a folder that exists"
+
+
+def removed_worker(tmp_path, monkeypatch, scope, keep_refs: bool):
+    workspace = Workspace(tmp_path)
+    app = App(Config(workspace.checkout, port=0))
+    runner = app.container.get(WorkerRunner)
+    branch = runner.branch
+    worker = Worker(id=1, name="Lost", worktree=True)
+    folder = tmp_path / "worker"
+    monkeypatch.setattr(branch, "folder", lambda worker: folder)
+    monkeypatch.setattr(branch, "checkout", lambda worker: workspace.checkout)
+    git(workspace.checkout, "worktree", "add", "-qb", branch.name(worker), str(folder), "main")
+    (folder / "work.txt").write_text("committed\n")
+    git(folder, "add", "work.txt")
+    git(folder, "commit", "-qm", "the worker's commit")
+    tip = git(folder, "rev-parse", "HEAD")
+    (folder / "draft.txt").write_text("not committed\n")
+    (folder / "work.txt").write_text("edited after the commit\n")
+    if keep_refs:
+        app.container.get(WorktreeSave).saved(worker)
+        git(workspace.checkout, "update-ref", f"{TIPS_REF}/{folder.name}", tip)
+    git(workspace.checkout, "worktree", "remove", "--force", str(folder))
+    git(workspace.checkout, "branch", "-D", branch.name(worker))
+    return runner, worker, folder, tip
+
+
+def test_a_resent_worker_whose_folder_and_branch_were_removed_gets_its_kept_commit_and_saved_files_back(tmp_path, monkeypatch, scope):
+    runner, worker, folder, tip = removed_worker(tmp_path, monkeypatch, scope, keep_refs=True)
+
+    with scope.environment(1):
+        note, _ = runner.restored(worker)
+
+    assert git(folder, "rev-parse", "HEAD") == tip, "the worktree is cut from the kept commit, not from the project's tip"
+    assert (folder / "draft.txt").read_text() == "not committed\n" and (folder / "work.txt").read_text() == "edited after the commit\n", "its saved uncommitted files are back"
+    assert git(folder, "diff", "--cached", "--name-only") == "", "they come back as plain uncommitted edits"
+    assert "kept commit" in note and "nothing" not in note
+
+
+def test_a_resent_worker_with_nothing_kept_is_told_that_nothing_came_back(tmp_path, monkeypatch, scope):
+    runner, worker, folder, tip = removed_worker(tmp_path, monkeypatch, scope, keep_refs=False)
+
+    with scope.environment(1):
+        note, _ = runner.restored(worker)
+
+    assert git(folder, "rev-parse", "HEAD") != tip and not (folder / "draft.txt").exists()
+    assert "none of your earlier work came back" in note
+
+
+def test_removing_a_worktree_cut_from_the_project_tip_never_replaces_the_commit_kept_for_its_worker(tmp_path, monkeypatch, scope):
+    runner, worker, folder, tip = removed_worker(tmp_path, monkeypatch, scope, keep_refs=True)
+    with scope.environment(1):
+        runner.restored(worker)
+        git(folder, "reset", "-q", "--hard", "main")
+        runner.branch.let_go(worker)
+
+    assert git(runner.branch.checkout(worker), "rev-parse", f"{TIPS_REF}/{folder.name}") == tip, "the kept commit stays reachable"
