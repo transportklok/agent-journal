@@ -440,3 +440,32 @@ def test_moving_the_carry_ref_from_a_stale_read_is_refused_and_leaves_it_where_i
 
     assert refused.returncode != 0
     assert git(workspace.checkout, "rev-parse", carry.ref(workspace.checkout)) == tip
+
+
+def test_a_rebase_onto_origin_the_worker_fixed_goes_on_while_the_carry_ref_cannot_take_origin_in(tmp_path, carry, scope, monkeypatch):
+    """18 Dec: with the carry ref refused, workers rebased onto origin, fixed the clash, and each clock-out aborted that rebase as
+    one onto another branch and started it again, so the same clash came back 37 times."""
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    start = git(workspace.checkout, "rev-parse", "main")
+    workspace.carried(carry, "only on the carry ref\n")
+    upstream = workspace.origin_committed("only on origin\n")
+    worker = Worker(id=1, name="Fixer", worktree=True)
+    app = App(Config(workspace.checkout, port=0))
+    app.container.instance(SettingRows, carry.settings)
+    branch = app.container.get(WorkerBranch)
+    worktree = tmp_path / "worker"
+    repository = WorkerRepository(workspace.checkout, worktree, Path("."))
+    monkeypatch.setattr(branch, "repositories", lambda worker: [repository])
+    monkeypatch.setattr(branch, "folder", lambda worker: worktree)
+    git(workspace.checkout, "worktree", "add", "-qb", branch.name(worker), str(worktree), start)
+    (worktree / "README.md").write_text("the worker's text\n")
+    git(worktree, "commit", "-qam", "worker's change")
+
+    with scope.environment(1):
+        assert "conflict in README.md" in branch.rebased_onto_branch(worker), "the worker's change clashes with origin's"
+        (worktree / "README.md").write_text("only on origin\nthe worker's text\n")
+        branch.rebased_onto_branch(worker)
+
+    assert not branch.is_rebasing(worktree), "the fixed rebase went on to its end"
+    assert git(worktree, "rev-parse", "HEAD^") == upstream and (worktree / "README.md").read_text() == "only on origin\nthe worker's text\n", "the worker's fix stands on origin's tip"

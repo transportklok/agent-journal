@@ -619,8 +619,11 @@ class WorkerBranch:
         onto = repository.worktree / self.git("rev-parse", "--git-path", "rebase-merge/onto", cwd=repository.worktree).stdout.strip()
         if not onto.is_file():
             return True
-        head = self.git("rev-parse", self.into(repository), cwd=repository.checkout).stdout.strip()
-        return self.git("merge-base", "--is-ancestor", onto.read_text().strip(), head, cwd=repository.checkout).returncode == 0
+        return any(self.git("merge-base", "--is-ancestor", onto.read_text().strip(), target, cwd=repository.checkout).returncode == 0 for target in self.rebase_targets(repository))
+
+    def rebase_targets(self, repository: WorkerRepository) -> tuple[str, ...]:
+        """The branch the worker merges into and, with carry merges on, origin's copy of it, which a worker rebases onto while the carry ref cannot take origin in."""
+        return (self.into(repository), self.carry.origin(repository.checkout)) if self.carry.is_on() else (self.into(repository),)
 
     def has_stopped_rebase(self, repository: WorkerRepository) -> bool:
         return repository.is_present and self.is_rebasing(repository.worktree)
