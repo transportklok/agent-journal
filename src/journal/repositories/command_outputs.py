@@ -162,4 +162,4 @@ class CommandOutputs(ScopedRepository[CommandOutput]):
         return {output.folder for output in self.selected_globally(self.query())}
 
     def surplus(self, stored: int) -> list[CommandOutput]:
-        return list(reversed(self.selected_globally(self.query().order_descending("id").offset(stored))))
+        return list(reversed(self.selected_globally(self.query().filter(ended=True).order_descending("id").offset(stored))))

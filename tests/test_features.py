@@ -7985,6 +7985,40 @@ def test_runs_started_together_prune_each_old_output_once_and_every_start_return
     assert not failures and len(started) == 48, f"every start returns its row though another prunes beside it: {failures[:1]}"
 
 
+def test_the_rolling_output_log_never_removes_an_output_still_running(app: App):
+    """Task 10663: a worker's run still going lost its row to the prune of the oldest outputs, so `journal output read` had no row for it."""
+    from journal.features.shell.support.output_log import OutputLog
+    from journal.repositories.command_outputs import CommandOutputs
+    user_set(app, "shell.outputs_kept", 2)
+    log, caller = app.container.get(OutputLog), Caller.worker("main", 1, "w-1", "claude")
+    with app.container.get(Scope).environment(MAIN):
+        folders = [app.config.root / f"keep-{n}" for n in range(6)]
+        [folder.mkdir() for folder in folders]
+        running = log.start("keep-0", "pytest slow", folders[0], caller)
+        for n in range(1, 6):
+            started = log.start(f"keep-{n}", "true", folders[n], caller)
+            outputs = app.container.get(CommandOutputs)
+            outputs.save(started.ended_with(0, 1.0), caller.actor)
+        assert app.container.get(CommandOutputs).find(running.row_id).ended is False, "the run still going keeps its row beyond the stored number"
+
+
+def test_a_worker_naming_the_output_of_a_queued_test_turn_is_told_its_place_not_that_there_is_no_row(app: App):
+    """Task 10663: `journal output read` for a turn not yet run answered with a bare missing row."""
+    from journal.features.shell.commands.worker_output_command import WorkerOutputCommand
+    from journal.models.test_turn import TestTurn
+    from journal.repositories.test_turns import TestTurns as TurnRows
+    from journal.support.rejection import Rejection
+    with app.container.get(Scope).environment(MAIN):
+        rows = app.container.get(TurnRows)
+        rows.save(TestTurn(environment_id=1, worker=7, ids="a", command="pytest a", folder="."), Actor.system())
+        rows.save(TestTurn(environment_id=1, worker=3, ids="b", command="pytest b", folder="."), Actor.system())
+        command = app.container.get(WorkerOutputCommand)
+        with pytest.raises(Rejection, match="queued, place 2 of 2"):
+            command.owned(987654, Caller.worker("main", 3, "w-1", "claude"))
+        with pytest.raises(Rejection, match="is gone"):
+            command.owned(987654, Caller.worker("main", 9, "w-2", "claude"))
+
+
 def test_a_running_turn_whose_output_row_is_gone_no_longer_counts_as_running(app: App):
     from journal.features.workers.support.test_turns import TestTurns
     from journal.models.test_turn import TestTurn
