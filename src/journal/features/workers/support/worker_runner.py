@@ -47,6 +47,7 @@ STALLED_STATUS = -4
 FRESH_START_BRIEF = ("Your last session could not be resumed: its agent never started. This is a fresh session on the same job, in the same "
                      "worktree, with what you changed and committed so far in place: read it before you go on.")
 # what a worker whose run ended on a normal end of turn without a clock-out is told as its session is resumed, once
+WORKTREE_RESTORED = "The folder of your worktree, {folder}, was gone; the journal put it back from your branch {branch}, with every commit of yours. Uncommitted files you had are not in it; check git status before you go on.\n\n"
 CLOCK_OUT_NUDGE = "Your clock-out has not stood; run journal clock-out now"
 ENDINGS = {TIMEOUT_STATUS: "stopped after {minutes:g} minutes without ending: {report}", END_UNWATCHED: "{report}", ERROR_STATUS: "failed: {report}", STALLED_STATUS: STALLED_START_END + " its session in {start:g} minutes, twice: {report}"}
 
@@ -72,11 +73,20 @@ class WorkerRunner:
 
     def start(self, worker: Worker, actor: Actor) -> None:
         provider, token = self.providers.lookup(worker.provider), AgentToken.random()
+        note, repositories = self.restored(worker)
         provider.folder_trusted(self.config.root, self.branch.place(worker))
         session, digest = provider.worker_session(worker.resume), token.digest()
-        worker = self.workers.rewritten(worker, actor, lambda current: current.with_(session=session, token_hash=digest))
-        command = [*provider.worker_command(self.instructed(worker), worker.model, worker.resume, worker.session), *provider.worker_settings_flags(self.hook_settings(worker))]
+        worker = self.workers.rewritten(worker, actor, lambda current: current.with_(session=session, token_hash=digest, repositories=repositories))
+        command = [*provider.worker_command(note + self.instructed(worker), worker.model, worker.resume, worker.session), *provider.worker_settings_flags(self.hook_settings(worker))]
         threading.Thread(target=self.run_scoped, args=(worker, command, actor, token), name=f"worker-{worker.id}", daemon=True).start()
+
+    def restored(self, worker: Worker) -> tuple[str, tuple[str, ...]]:
+        """The note for a worker whose worktree, or one of its repositories' worktrees, was gone and is added again from its own branch before its run starts, with the repositories it holds; none for a worker whose folders are there."""
+        folder = self.branch.folder(worker)
+        if not worker.worktree or (folder.is_dir() and all((folder / name / ".git").exists() for name in worker.repositories)):
+            return "", worker.repositories
+        repositories = self.renewed(worker, worker.brief or "")
+        return WORKTREE_RESTORED.format(folder=folder, branch=self.branch.name(worker)), repositories
 
     def hook_settings(self, worker: Worker) -> Path:
         folder = self.branch.place(worker)
