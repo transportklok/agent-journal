@@ -525,3 +525,16 @@ def test_a_worker_that_merged_the_project_branch_into_an_old_branch_replays_only
         assert branch.rebased_onto_branch(worker) == "", "the commits the merge brought along are on the project's branch already and are not replayed"
 
     assert (worktree / "README.md").read_text() == "four\n" and (worktree / "own.txt").is_file(), "the worker's own change stands on the project's tip"
+
+
+def test_a_new_worktree_folder_holds_only_plain_characters_and_an_existing_one_keeps_its_name(tmp_path, carry):
+    """18 Dec: Next.js wrote the worktree's path unescaped into its generated code, so the apostrophe of Mr. Caslon's failed every website build."""
+    app = App(Config(tmp_path, port=0))
+    app.container.instance(SettingRows, carry.settings)
+    branch = app.container.get(WorkerBranch)
+    fresh, kept = Worker(id=1, name="Mr. Caslon's second setter, weigher", worktree=True), Worker(id=2, name="Mrs. Hopper's signwriter", worktree=True)
+    old = branch.config.home / "worktrees" / "2-Mrs.-Hopper's-signwriter"
+    old.mkdir(parents=True)
+
+    assert branch.folder(fresh).name == "1-Mr.-Caslon-s-second-setter-weigher", "a new folder has no apostrophe, comma or space"
+    assert branch.folder(kept) == old, "a worker already in its folder keeps it"

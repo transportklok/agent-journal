@@ -25,6 +25,7 @@ from journal.sync.team_account import TeamAccount
 from journal.features.workers.workers_options import WorkersOptions
 
 GIT_TIMEOUT_SECONDS = 30
+PLAIN_FOLDER = re.compile(r"[^A-Za-z0-9._]+")
 CHECKOUT_TIMEOUT_SECONDS = 600
 
 BUILD_SECONDS = 600
@@ -62,7 +63,9 @@ class WorkerBranch:
         return f"worker/{worker.id}-{worker.name}".replace(" ", "-")
 
     def folder(self, worker: Worker) -> Path:
-        return self.config.home / "worktrees" / f"{worker.id}-{worker.name}".replace(" ", "-")
+        """The worker's worktree: plain characters only, since tools such as Next.js write the path unescaped into code; a folder made under the older name keeps it."""
+        older = self.config.home / "worktrees" / f"{worker.id}-{worker.name}".replace(" ", "-")
+        return older if older.exists() else self.config.home / "worktrees" / PLAIN_FOLDER.sub("-", f"{worker.id}-{worker.name}").strip("-")
 
     def place(self, worker: Worker) -> Path:
         return self.folder(worker) if worker.worktree else self.checkout(worker)
