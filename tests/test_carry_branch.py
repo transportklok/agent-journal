@@ -469,3 +469,33 @@ def test_a_rebase_onto_origin_the_worker_fixed_goes_on_while_the_carry_ref_canno
 
     assert not branch.is_rebasing(worktree), "the fixed rebase went on to its end"
     assert git(worktree, "rev-parse", "HEAD^") == upstream and (worktree / "README.md").read_text() == "only on origin\nthe worker's text\n", "the worker's fix stands on origin's tip"
+
+
+def test_a_worker_that_merged_the_project_branch_into_an_old_branch_replays_only_its_own_commits(tmp_path, carry, scope, monkeypatch):
+    """18 Dec: a worker merged main into an old pull request's branch; the rebase ran from the parent of its oldest own commit, so every
+    commit the merge brought along was replayed too, 1560 of them, each clash sent back to the worker."""
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    start = git(workspace.checkout, "rev-parse", "main")
+    worker = Worker(id=1, name="Joiner", worktree=True)
+    app = App(Config(workspace.checkout, port=0))
+    app.container.instance(SettingRows, carry.settings)
+    branch = app.container.get(WorkerBranch)
+    worktree = tmp_path / "worker"
+    repository = WorkerRepository(workspace.checkout, worktree, Path("."))
+    monkeypatch.setattr(branch, "repositories", lambda worker: [repository])
+    monkeypatch.setattr(branch, "folder", lambda worker: worktree)
+    git(workspace.checkout, "worktree", "add", "-qb", branch.name(worker), str(worktree), start)
+    (worktree / "own.txt").write_text("the worker's own change\n")
+    git(worktree, "add", "own.txt")
+    git(worktree, "commit", "-qm", "worker's own change")
+    for text in ("one\n", "two\n", "three\n"):
+        workspace.origin_committed(text)
+    git(worktree, "fetch", "-q", "origin")
+    git(worktree, "merge", "-q", "--no-edit", "origin/main")
+    workspace.origin_committed("four\n")
+
+    with scope.environment(1):
+        assert branch.rebased_onto_branch(worker) == "", "the commits the merge brought along are on the project's branch already and are not replayed"
+
+    assert (worktree / "README.md").read_text() == "four\n" and (worktree / "own.txt").is_file(), "the worker's own change stands on the project's tip"

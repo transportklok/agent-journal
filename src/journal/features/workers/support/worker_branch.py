@@ -560,7 +560,13 @@ class WorkerBranch:
         branch = self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=repository.worktree).stdout.strip()
         base = self.recorded_base(repository, branch)
         own = self.git("rev-list", "HEAD", "--not", head, *base, f"--exclude={branch}", "--branches", f"--exclude=*/{branch}", "--remotes", cwd=repository.worktree).stdout.split()
-        return ("--onto", head, f"{own[-1]}^") if own else ("--onto", head, "HEAD")
+        if not own:
+            return ("--onto", head, "HEAD")
+        return ("--onto", head, head if self.reaches_past(repository, f"{own[-1]}^", len(own)) else f"{own[-1]}^")
+
+    def reaches_past(self, repository: WorkerRepository, upstream: str, own: int) -> bool:
+        """Whether the range from upstream holds more than the worker's own commits: a merge it made brought another line's commits along, which a rebase from upstream would replay one by one."""
+        return int(self.git("rev-list", "--count", f"{upstream}..HEAD", cwd=repository.worktree).stdout.strip() or 0) > own
 
     def recorded_base(self, repository: WorkerRepository, branch: str) -> tuple[str, ...]:
         """The head the worker last rebased onto, or the commit its branch was cut from."""
