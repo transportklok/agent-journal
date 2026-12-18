@@ -105,3 +105,39 @@ def test_removing_a_worktree_cut_from_the_project_tip_never_replaces_the_commit_
         runner.branch.let_go(worker)
 
     assert git(runner.branch.checkout(worker), "rev-parse", f"{TIPS_REF}/{folder.name}") == tip, "the kept commit stays reachable"
+
+
+def test_a_worker_whose_folder_is_gone_and_whose_commits_sit_only_in_the_kept_refs_of_two_inner_repositories_gets_both_back(tmp_path, monkeypatch, scope):
+    workspace = Workspace(tmp_path)
+    app = App(Config(workspace.checkout, port=0))
+    runner = app.container.get(WorkerRunner)
+    branch = runner.branch
+    worker = Worker(id=1, name="Lost", worktree=True, repositories=("platform", "mytimeflow"))
+    folder = tmp_path / "worker"
+    monkeypatch.setattr(branch, "folder", lambda worker: folder)
+    monkeypatch.setattr(branch, "checkout", lambda worker: workspace.checkout)
+    tips = {}
+    for name in worker.repositories:
+        inner = workspace.checkout / name
+        inner.mkdir()
+        git(inner, "init", "-q", "-b", "main")
+        git(inner, "config", "user.name", "Story")
+        git(inner, "config", "user.email", "story@example.com")
+        (inner / "base.txt").write_text("base\n")
+        git(inner, "add", "base.txt")
+        git(inner, "commit", "-qm", "base")
+        git(inner, "worktree", "add", "-qb", branch.name(worker), str(tmp_path / f"old-{name}"), "main")
+        (tmp_path / f"old-{name}" / f"{name}.txt").write_text(f"{name} work\n")
+        git(tmp_path / f"old-{name}", "add", f"{name}.txt")
+        git(tmp_path / f"old-{name}", "commit", "-qm", f"{name} work")
+        tips[name] = git(tmp_path / f"old-{name}", "rev-parse", "HEAD")
+        git(inner, "update-ref", f"{TIPS_REF}/{folder.name}", tips[name])
+        git(inner, "worktree", "remove", "--force", str(tmp_path / f"old-{name}"))
+        git(inner, "branch", "-D", branch.name(worker))
+
+    with scope.environment(1):
+        runner.restored(worker)
+
+    for name in worker.repositories:
+        assert git(folder / name, "rev-parse", "HEAD") == tips[name], f"{name} stands on its kept commit"
+        assert (folder / name / f"{name}.txt").read_text() == f"{name} work\n"

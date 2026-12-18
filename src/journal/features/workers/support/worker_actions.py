@@ -56,6 +56,8 @@ EDITED_NOTE = "Task {task} was changed while you were away: read it again with j
 REBASE_NOTE = f"The journal rebased your worktree onto the project's branch, at {{heads}}, and {{clashing}}. First {REBASE_STEPS}. Then: "
 MOVED_NOTE = "The journal rebased your worktree onto the project's branch, at {heads}, so files may have changed since your last job. "
 SESSION_BUSY_REFUSAL = "worker {n}'s last session still runs, and {provider} takes no message while it runs: wait for it to end, then send the job"
+LOST_SESSION_BRIEF = ("Your last session is gone, so this is a new session on the same job, in your own worktree, with what you changed and "
+                      "committed so far in place: read it with git status and git log before you go on.")
 REDO_MOVE = REJECTION_MOVE
 
 class WorkerActions:
@@ -327,6 +329,8 @@ class WorkerActions:
         if self.runner.is_ended(worker):
             worker = self.runner.recorded_end(worker, actor)
         self.resumable(worker)
+        if self.session_gone(worker):
+            worker, brief = worker.with_(resume=""), self.lost_session_brief(worker, brief)
         brief = self.rebase_note(worker) + (EDITED_NOTE.format(task=worker.edited_task) if worker.edited_task else "") + brief
         repositories = self.renewal(worker, brief)
         moved, time = worker.with_(dispatcher=worker.dispatcher if dispatcher is None else dispatcher, repositories=repositories, edited_task=0), self.time_source.moment().timestamp()
@@ -352,8 +356,15 @@ class WorkerActions:
             raise Rejection(f"worker {worker.id}, {worker.name}, is still out: `journal worker notify {worker.id} \"<text>\"`, or wait")
         if not worker.resume:
             raise Rejection(f"worker {worker.id}, {worker.name}, left no session to resume: dispatch the job again")
-        if self.providers.lookup(worker.provider).transcript(self.branch.place(worker), worker.resume) is None:
-            raise Rejection(f"worker {worker.id}, {worker.name}: its session {worker.resume} is gone; dispatch the job again")
+
+    def session_gone(self, worker: Worker) -> bool:
+        """Whether the conversation of the worker's last session is no longer on disk."""
+        return self.providers.lookup(worker.provider).transcript(self.branch.place(worker), worker.resume) is None
+
+    def lost_session_brief(self, worker: Worker, brief: str) -> str:
+        """The job for a new session in a worker's kept worktree: what was lost, its tasks, then the job."""
+        tasks = [self.tasks.find(n) for n in self.tasks.holder_task_ids(Ref.build(worker))]
+        return "\n\n".join((LOST_SESSION_BRIEF, *(f"Task {task.id}: {task.title}\n\n{task.brief}" for task in tasks), f"The job you are sent now:\n\n{brief}"))
 
     def rebase_note(self, worker: Worker) -> str:
         start_heads = self.branch.worktree_heads(worker)
