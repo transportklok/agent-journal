@@ -39,7 +39,7 @@ REBUILD_SUBJECT = "Build the built files again on the project's branch"
 # after "base:" / "base branch:", or as the branch its PRs go into ("PRs into release/0.7"), gives each inner repository holding
 # that branch a checkout of it, which the worker's branch is cut from and its commits are merged into; a branch a brief only
 # tells about ("merged on release/0.5") is none
-BRIEF_BRANCH = re.compile(r"(?:\brepositories:[^.\n]*?\bon|\bbase(?:\s+branch)?:|\b(?:PRs?|pull\s+requests?)\s+into)\s+`?((?:feature|fix|hotfix|bugfix|release|stage|chore)/[\w.\-/]*[\w-])`?", re.IGNORECASE)
+BRIEF_BRANCH = re.compile(r"(?:\brepositories:(?:[^.\n]|\.(?=\w))*?\bon|\bbase(?:\s+branch)?:|\b(?:PRs?|pull\s+requests?)\s+into)\s+`?((?:feature|fix|hotfix|bugfix|release|stage|chore)/[\w.\-/]*[\w-])`?", re.IGNORECASE)
 # where one sentence of a brief or a plan's brief ends
 SENTENCE_END = re.compile(r"(?<=\.)\s+|\n+")
 BASES = "bases"
@@ -196,12 +196,12 @@ class WorkerBranch:
         fork = self.git("merge-base", own, "HEAD", cwd=base).stdout.strip()
         return bool(fork) and not self.carry.holds(checkout, fork)
 
-    def cut_distance(self, own: str, base: Path, checkout: Path) -> int | None:
-        """How many commits the worker's tip lies beyond the base it was cut from, none when it was not cut from that base: of several held bases a tip descends from, the nearest is the one it was cut from, since a newer release line descends from the older."""
+    def cut_distance(self, own: str, base: Path, checkout: Path) -> tuple[int, int] | None:
+        """How many commits the worker's tip lies beyond the base it was cut from, then how many the base has moved past that point, none when it was not cut from that base: of several held bases a tip descends from, the nearest is the one it was cut from, since a newer release line descends from the older."""
         if not self.is_cut_from(own, base, checkout):
             return None
         fork = self.git("merge-base", own, "HEAD", cwd=base).stdout.strip()
-        return int(self.git("rev-list", "--count", f"{fork}..{own}", cwd=base).stdout.strip() or 0)
+        return tuple(int(self.git("rev-list", "--count", span, cwd=base).stdout.strip() or 0) for span in (f"{fork}..{own}", f"{fork}..HEAD"))
 
     def base_checkout(self, checkout: Path, name: str, branch: str) -> Path | None:
         path = self.config.home / BASES / name / branch.replace("/", "--")
