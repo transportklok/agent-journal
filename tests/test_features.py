@@ -4697,8 +4697,8 @@ def test_a_revived_worker_goes_on_in_its_own_worktree_and_branch_and_keeps_its_w
     assert folder.is_dir() and not (folder / "parser.py").exists(), "only with both gone is it cut again from the tip"
     reported_again()
     monkeypatch.setattr(Claude, "transcript", lambda self, project, session: None)
-    refused = console.run(["worker", "send", "1", "now the docs"], AGENT)
-    assert refused.code == 1 and "its session sess-1 is gone" in refused.error
+    assert console.run(["worker", "send", "1", "now the docs"], AGENT).code == 0, "a worker whose session is gone is sent the job in a new session"
+    assert workers.find(1).resume == "" and "Your last session is gone" in workers.find(1).brief and "now the docs" in workers.find(1).brief, "the new session starts on the kept worktree with the job"
 
 
 def test_a_stopped_worker_is_revived_by_send_in_its_last_session_and_its_own_worktree(app: App, monkeypatch):
