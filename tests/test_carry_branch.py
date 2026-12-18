@@ -182,7 +182,7 @@ def test_a_worker_with_no_changes_left_to_merge_is_taken_in_without_moving_the_c
     monkeypatch.setattr(branch, "repositories", lambda worker: [repository])
     git(workspace.checkout, "fetch", "-q", "origin")
     git(workspace.checkout, "worktree", "add", "-qb", branch.name(worker), str(worktree), start if delivered_patch else upstream)
-    git(workspace.checkout, "update-ref", f"{BASES_REF}/{branch.name(worker)}", start)
+    git(workspace.checkout, "update-ref", f"{BASES_REF}/{branch.name(worker)}", start if delivered_patch else upstream)
     if delivered_patch:
         (worktree / "README.md").write_text("the delivered text\n")
         git(worktree, "commit", "-qam", "worker's patch")
