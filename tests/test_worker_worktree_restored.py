@@ -141,3 +141,21 @@ def test_a_worker_whose_folder_is_gone_and_whose_commits_sit_only_in_the_kept_re
     for name in worker.repositories:
         assert git(folder / name, "rev-parse", "HEAD") == tips[name], f"{name} stands on its kept commit"
         assert (folder / name / f"{name}.txt").read_text() == f"{name} work\n"
+
+
+def test_a_retired_worker_whose_folder_has_an_older_name_is_found_and_cleared(tmp_path, monkeypatch, scope):
+    workspace = Workspace(tmp_path)
+    app = App(Config(workspace.checkout, port=0))
+    branch = app.container.get(WorkerRunner).branch
+    worker = Worker(id=7, name="Mr. Brunel's third surveyor, old", worktree=True)
+    monkeypatch.setattr(branch, "checkout", lambda worker: workspace.checkout)
+    older = branch.config.home / "worktrees" / "7-Mr.-Brunel's-third-surveyor,-older-spelling"
+    git(workspace.checkout, "worktree", "add", "-qb", branch.name(worker), str(older), "main")
+
+    assert branch.folder(worker) == older, "the folder git lists for the worker's branch is its folder, whatever its name"
+
+    (older / "unsaved.txt").write_text("left behind\n")
+    branch.let_go(worker)
+
+    assert not older.exists() and (branch.removed_root / older.name).is_dir(), "the old-named folder is removed"
+    assert git(workspace.checkout, "rev-parse", "--verify", f"{TIPS_REF}/{older.name}"), "its last commit is kept as a tip under the folder's own name"
