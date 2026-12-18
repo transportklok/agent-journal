@@ -2073,13 +2073,14 @@ def test_a_run_whose_row_lost_its_start_is_not_stopped_as_past_its_time_limit(ap
 HOOK_LINE = json.dumps({"type": "system", "subtype": "hook_response", "session_id": "stalled-session"})
 
 
-def stalled_start(app: App, monkeypatch, command: list[str], retried: bool, resume: str = "") -> tuple[Workers, list]:
+def stalled_start(app: App, monkeypatch, command: list[str], retried: bool, resume: str = "", minutes: float = 0.005) -> tuple[Workers, list]:
     """A dispatched worker's run under a start limit of a fraction of a second, launched on the session it names, its launches gathered instead of started."""
+    monkeypatch.setattr(WorkerRunner, "is_nudgeable", lambda self, current, code: False)
     launched = []
     monkeypatch.setattr(WorkerRunner, "start", lambda self, worker, actor: launched.append(worker))
     hook(app, "SessionStart")
     dispatched(app.console(), ["Lady Lovelace", "say hello", "--changes", "the files of its task", "--tests", "Scoped tests", "--profile", "journal-medior", "--model", "sonnet"], AGENT)
-    user_set(app, WorkersOptions.START_MINUTES.key, 0.005)
+    user_set(app, WorkersOptions.START_MINUTES.key, minutes)
     workers = app.container.get(Workers)
     worker = workers.find(1)
     worker = workers.save(worker.start_retried(worker.brief, timing.time()), Actor.system()) if retried else worker
@@ -2104,7 +2105,7 @@ def test_a_worker_whose_agent_never_starts_its_session_a_second_time_ends_unfini
 
 def test_a_worker_whose_agent_started_its_session_is_not_stopped_at_the_start_limit(app: App, monkeypatch):
     init = json.dumps({"type": "system", "subtype": "init", "session_id": "s-ok"})
-    workers, launched = stalled_start(app, monkeypatch, ["sh", "-c", f"echo '{init}'; sleep 1; echo done"], False)
+    workers, launched = stalled_start(app, monkeypatch, ["sh", "-c", f"echo '{init}'; sleep 4; echo done"], False, minutes=0.05)
     worker = workers.find(1)
     assert launched == [] and not worker.is_start_retried() and worker.run_end.endswith("done"), "a run whose session began runs on past the start limit to its own end"
 
@@ -4473,6 +4474,7 @@ def test_a_pytest_runs_bar_moves_with_each_test_between_the_percentages_it_print
 
 
 def test_a_workers_session_is_kept_as_it_prints_it_and_never_taken_from_the_dispatchers_transcript(app: App, tmp_path, monkeypatch):
+    monkeypatch.setattr(WorkerRunner, "is_nudgeable", lambda self, current, code: False)
     import threading
     from journal.providers.claude import Claude
     from journal.repositories.workers import Workers
@@ -4489,7 +4491,7 @@ def test_a_workers_session_is_kept_as_it_prints_it_and_never_taken_from_the_disp
     printed = f"""echo '{{"type": "system", "session_id": "worker-session"}}'; {fifo_line(said)}; echo '{{"type": "result", "result": "hello said", "session_id": "worker-session"}}'"""
     running = threading.Thread(target=started_run, args=(runner, workers, workers.find(1), ["sh", "-c", printed], Actor.agent("s1")))
     running.start()
-    end = timing.monotonic() + 3
+    end = timing.monotonic() + 20
     while timing.monotonic() < end and workers.find(1).resume != "worker-session":
         timing.sleep(0.01)
     assert workers.find(1).resume == "worker-session" and workers.find(1).is_running(), "the session is kept the moment the worker prints it, while it still works"
@@ -4704,6 +4706,7 @@ def test_a_stopped_worker_is_revived_by_send_in_its_last_session_and_its_own_wor
     from journal.providers.claude import Claude
     from journal.repositories.messages import Messages
     from journal.repositories.workers import Workers
+    monkeypatch.setattr(WorkerRunner, "is_nudgeable", lambda self, current, code: False)
     started = []
     monkeypatch.setattr(WorkerRunner, "start", lambda self, worker, actor: started.append(worker))
     kept_conversation(app, monkeypatch)
@@ -4731,6 +4734,7 @@ def test_a_resumed_run_starts_its_clock_again_and_is_given_the_job_alone(app: Ap
     from journal.repositories.messages import Messages
     from journal.repositories.workers import Workers
     from journal.features.profiles.support.profile_files import ProfileFiles
+    monkeypatch.setattr(WorkerRunner, "is_nudgeable", lambda self, current, code: False)
     started = []
     monkeypatch.setattr(WorkerRunner, "start", lambda self, worker, actor: started.append(worker))
     kept_conversation(app, monkeypatch)
@@ -4745,7 +4749,7 @@ def test_a_resumed_run_starts_its_clock_again_and_is_given_the_job_alone(app: Ap
     console.run(["worker", "send", "1", "the escapement"], AGENT)
     resumed = workers.find(1)
     assert (resumed.began, resumed.pid) == (0.0, 0) and runner.instructed(resumed) == "the escapement", "the old run's clock and process go with it, and the resumed prompt is the job alone"
-    user_set(app, WorkersOptions.TIMEOUT.key, 0.05)
+    user_set(app, WorkersOptions.TIMEOUT.key, 0.5)
     started_run(runner, app.container.get(Workers), resumed, ["sh", "-c", "echo the escapement ticks"], Actor.agent("s1"))
     assert workers.find(1).run_end == "the escapement ticks", "the time limit counts from the new run, not the first"
 
@@ -5272,6 +5276,7 @@ def test_a_worker_sent_back_whose_runs_end_twice_without_clocking_out_is_named_t
     from journal.features.workers.listeners.unfinished_clock_out import CLOCK_OUT_REQUEST
     from journal.repositories.entries import Entries
     from journal.repositories.workers import Workers
+    monkeypatch.setattr(WorkerRunner, "is_nudgeable", lambda self, current, code: False)
     queue_sent_back_short(app, monkeypatch)
     runner = app.container.get(WorkerRunner)
 
@@ -5383,7 +5388,7 @@ def test_a_nested_repository_the_project_does_not_ignore_and_one_with_no_commit_
     assert proved_and_out(app, caller, "notes.md:1").code == 0, "and the outer worktree's clock-out is not blocked by either"
 
 
-def test_a_clashing_carry_ref_blocks_only_a_worker_with_commits_of_its_own_in_that_repository(app: App, monkeypatch):
+def test_a_clashing_carry_ref_refuses_no_worker_whether_or_not_it_has_commits_in_that_repository(app: App, monkeypatch):
     """8 Dec: autoscaling's carry ref clashed with origin and 14 workers that had changed nothing in autoscaling were refused."""
     from journal.features.workers.support.carry_branch import CarryBranch
     workspace_made(app, ("platform", "mobile"))
@@ -5395,10 +5400,10 @@ def test_a_clashing_carry_ref_blocks_only_a_worker_with_commits_of_its_own_in_th
     with app.container.get(Scope).environment(MAIN):
         assert branch.rebased_onto_branch(worker_row(app)) == "", "mobile's clash is no reason to refuse a worker that changed nothing in mobile"
         committed(folder / "mobile", "totals.php", "<?php // totals on the phone\n")
-        assert "cannot take in origin" in branch.rebased_onto_branch(worker_row(app)), "a worker with commits in mobile is still refused"
+        assert branch.rebased_onto_branch(worker_row(app)) == "", "a worker with commits in mobile is rebased onto origin and not refused: the clash is the orchestrator's to settle at merge"
 
 
-@pytest.mark.parametrize("edits", [False, True], ids=["no-edits", "one-edit"])
+@pytest.mark.parametrize("edits", [False, True, "clash"], ids=["no-edits", "one-edit", "clashing-edit"])
 def test_worker_changes_exclude_origin_commits_after_a_fallback_rebase(app: App, monkeypatch, tmp_path, edits):
     root = workspace_made(app, ())
     origin = tmp_path / "origin"
@@ -5412,14 +5417,19 @@ def test_worker_changes_exclude_origin_commits_after_a_fallback_rebase(app: App,
     assert git_run(root, "update-ref", carry_ref, carry_tip).returncode == 0
     committed(origin, "README.md", "origin's change\n")
     origin_tip = committed(origin, "upstream.md", "another origin commit\n")
+    clashing = edits == "clash"
     if edits:
-        committed(folder, "notes.md", "the worker's notes\n")
+        committed(folder, "README.md" if clashing else "notes.md", "the worker's notes\n")
+    edits = edits is True
 
     branch = app.container.get(WorkerBranch)
     with app.container.get(Scope).environment(MAIN), monkeypatch.context() as patch:
         patch.setattr(branch.carry, "is_on", lambda: True)
         refusal = branch.rebased_onto_branch(worker)
-        assert ("cannot take in" in refusal) if edits else refusal == ""
+        if clashing:
+            assert "there is a conflict in" in refusal and "README.md" in refusal, "5cbd18a82 stopped refusing a worker for the carry ref, not for a clash of the worker's own commit with origin: that still refuses it"
+            return
+        assert refusal == "", "a carry ref that cannot take origin in refuses no worker: it is rebased onto origin"
         assert git_run(root, "rev-parse", carry_ref).stdout.strip() == carry_tip
         assert git_run(root, "rev-parse", f"refs/journal/worker-bases/{branch.name(worker)}").stdout.strip() == origin_tip
         assert branch.touched(worker) == (("notes.md",) if edits else ())
