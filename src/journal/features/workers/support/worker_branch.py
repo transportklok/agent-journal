@@ -63,9 +63,26 @@ class WorkerBranch:
         return f"worker/{worker.id}-{worker.name}".replace(" ", "-")
 
     def folder(self, worker: Worker) -> Path:
-        """The worker's worktree: plain characters only, since tools such as Next.js write the path unescaped into code; a folder made under the older name keeps it."""
-        older = self.config.home / "worktrees" / f"{worker.id}-{worker.name}".replace(" ", "-")
-        return older if older.exists() else self.config.home / "worktrees" / PLAIN_FOLDER.sub("-", f"{worker.id}-{worker.name}").strip("-")
+        """The worker's worktree: plain characters only, since tools such as Next.js write the path unescaped into code; a folder made under any older name is found by its recorded git worktree or its number and keeps it."""
+        root = self.config.home / "worktrees"
+        older = root / f"{worker.id}-{worker.name}".replace(" ", "-")
+        plain = root / PLAIN_FOLDER.sub("-", f"{worker.id}-{worker.name}").strip("-")
+        if older.exists():
+            return older
+        if plain.exists():
+            return plain
+        return self.recorded_folder(worker, root) or plain
+
+    def recorded_folder(self, worker: Worker, root: Path) -> Path | None:
+        """The folder git lists a worktree of the worker's branch in, else the one folder under root that starts with the worker's number."""
+        branch, checkout = f"refs/heads/{self.name(worker)}", self.checkout(worker)
+        path = ""
+        for line in () if not checkout.is_dir() else self.git("worktree", "list", "--porcelain", cwd=checkout).stdout.splitlines():
+            path = line.removeprefix("worktree ") if line.startswith("worktree ") else path
+            if line == f"branch {branch}" and Path(path).parent == root and Path(path).is_dir():
+                return Path(path)
+        numbered = sorted(root.glob(f"{worker.id}-*")) if root.is_dir() else []
+        return numbered[0] if len(numbered) == 1 and numbered[0].is_dir() else None
 
     def place(self, worker: Worker) -> Path:
         return self.folder(worker) if worker.worktree else self.checkout(worker)
