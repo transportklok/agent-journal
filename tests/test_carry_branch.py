@@ -469,3 +469,29 @@ def test_a_rebase_onto_origin_the_worker_fixed_goes_on_while_the_carry_ref_canno
 
     assert not branch.is_rebasing(worktree), "the fixed rebase went on to its end"
     assert git(worktree, "rev-parse", "HEAD^") == upstream and (worktree / "README.md").read_text() == "only on origin\nthe worker's text\n", "the worker's fix stands on origin's tip"
+
+
+def test_a_diverged_carry_ref_gives_a_worker_with_an_unrelated_commit_no_clash_and_rebases_it_onto_origin(tmp_path, carry, scope, monkeypatch):
+    """18 Dec: a carry ref holding a commit origin lacks and clashing with origin sent every clock-out back, though the worker's own work clashed with nothing."""
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    start = git(workspace.checkout, "rev-parse", "main")
+    workspace.carried(carry, "only on the carry ref\n")
+    upstream = workspace.origin_committed("only on origin\n")
+    worker = Worker(id=1, name="Bystander", worktree=True)
+    app = App(Config(workspace.checkout, port=0))
+    app.container.instance(SettingRows, carry.settings)
+    branch = app.container.get(WorkerBranch)
+    worktree = tmp_path / "worker"
+    repository = WorkerRepository(workspace.checkout, worktree, Path("."))
+    monkeypatch.setattr(branch, "repositories", lambda worker: [repository])
+    monkeypatch.setattr(branch, "folder", lambda worker: worktree)
+    git(workspace.checkout, "worktree", "add", "-qb", branch.name(worker), str(worktree), start)
+    (worktree / "other.txt").write_text("unrelated\n")
+    git(worktree, "add", "other.txt")
+    git(worktree, "commit", "-qm", "worker's unrelated change")
+
+    with scope.environment(1):
+        assert branch.rebased_onto_branch(worker) == "", "a diverged carry ref is no refusal of the worker's"
+
+    assert git(worktree, "rev-parse", "HEAD^") == upstream, "the worker stands on origin's tip"

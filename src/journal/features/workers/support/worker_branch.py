@@ -532,6 +532,7 @@ class WorkerBranch:
         autostash_clash = self.autostash_conflicts(repository) if repository.is_present and self.conflicts(repository.worktree) else ""
         if autostash_clash:
             return autostash_clash
+        # a carry ref that cannot take origin in is the orchestrator's to settle at merge, never a clash of the worker's own: the worker is rebased onto origin and its clock-out stands
         refused = self.carry.refreshed(repository.checkout)
         onto = self.carry.origin(repository.checkout) if refused else self.into(repository)
         head = self.git("rev-parse", onto, cwd=repository.checkout).stdout.strip()
@@ -545,7 +546,7 @@ class WorkerBranch:
         if clashing:
             return clashing
         self.base_recorded(repository, head)
-        return refused if refused and self.tip(repository, worker) != head else ""
+        return ""
 
     def base_recorded(self, repository: WorkerRepository, head: str) -> None:
         """Record head as the base the worker's branch now stands on."""

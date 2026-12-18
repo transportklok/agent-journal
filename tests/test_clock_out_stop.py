@@ -105,3 +105,10 @@ def test_a_restart_starts_a_clocking_out_worker_again_but_never_a_stopped_one():
     assert watched(stopped) == set()
     stopped_clocking = worker_with("dispatched", state=WorkerState.CLOCKING_OUT, adopted=True)
     assert watched(stopped_clocking) == set()
+
+
+def test_a_clock_out_nudge_restart_does_not_start_the_send_back_count_again():
+    assert worker_with("dispatched", "sent back", "told its clock-out has not stood", "sent back", "told its clock-out has not stood").send_backs() == 2
+    command, redone, saved = departure(worker_with("dispatched", *["sent back", "told its clock-out has not stood"] * SEND_BACK_LIMIT))
+    command.sent_back(3, "tests failed")
+    assert redone == [] and [row.state for row in saved] == [WorkerState.UNFINISHED]
