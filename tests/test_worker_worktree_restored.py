@@ -31,3 +31,19 @@ def test_a_worker_whose_worktree_folder_was_deleted_after_its_clock_out_gets_it_
     assert str(folder) in note and branch.name(worker) in note, "the worker is told its worktree was put back"
     assert git(folder, "rev-parse", "HEAD") == tip and (folder / "work.txt").read_text() == "committed\n", "its own commits are in the folder again"
     assert runner.restored(worker) == ("", repositories), "a folder that is there is left alone"
+
+
+def test_a_branch_checked_out_in_another_workers_removed_folder_is_never_the_base_of_a_merge(tmp_path, scope):
+    workspace = Workspace(tmp_path)
+    app = App(Config(workspace.checkout, port=0))
+    branch = app.container.get(WorkerRunner).branch
+    removed = tmp_path / "removed-worker" / "website"
+    git(workspace.checkout, "worktree", "add", "-qb", "feature/line", str(removed), "main")
+    for child in sorted(removed.rglob("*"), reverse=True):
+        child.unlink() if child.is_file() or child.is_symlink() else child.rmdir()
+    removed.rmdir()
+
+    with scope.environment(1):
+        base = branch.base_checkout(workspace.checkout, "website", "feature/line")
+
+    assert base is not None and base.is_dir() and base != removed, "the stale worktree entry is pruned and the base is a folder that exists"

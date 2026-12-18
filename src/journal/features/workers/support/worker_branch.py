@@ -198,9 +198,10 @@ class WorkerBranch:
             return path
         if (checkout, branch) in self.missing_bases or not (checkout / ".git").exists():
             return None
+        self.worktree_list_pruned(checkout)
         held = self.git("worktree", "list", "--porcelain", cwd=checkout).stdout.split("\n\n")
         out = next((Path(entry.splitlines()[0].removeprefix("worktree ")) for entry in held if f"branch refs/heads/{branch}" in entry.splitlines()), None)
-        if out is not None:
+        if out is not None and out.is_dir():
             return out
         if self.git("rev-parse", "--verify", "-q", f"refs/heads/{branch}", cwd=checkout).returncode == 0:
             argv: tuple[str, ...] = (str(path), branch)
