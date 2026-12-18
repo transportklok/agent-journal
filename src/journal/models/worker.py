@@ -203,7 +203,7 @@ class Worker(Helper):
         return self.contacted(time).moved(move, time).with_(review_pending=False, review_queued_at=0.0)
 
     def unfinished(self, time: float, text: str) -> "Worker":
-        attempts = sum(1 for word, _ in self.moves.steps if word == ENDED_UNFINISHED) + 1
+        attempts = sum(1 for word, _ in self.moves.steps if word in (ENDED_UNFINISHED, CLOCK_OUT_NUDGE_MOVE)) + 1
         return self.moved(ENDED_UNFINISHED, time).with_(state=WorkerState.UNFINISHED, pid=0, token_hash="", run_end=text).with_event(WorkerUnfinished(environment_id=self.environment_id, time=time, worker=self.mention(), ref=self.mention().ref(), outcome=f"{self.mention().title()}, ended without clocking out", times=attempts, is_run_limit=text.startswith(RUN_LIMIT_END), is_stalled_start=text.startswith(STALLED_START_END)))
 
     def limited(self, time: float, resumes_at: float, text: str) -> "Worker":
