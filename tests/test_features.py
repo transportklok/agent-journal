@@ -8767,6 +8767,34 @@ def test_a_worker_cut_from_release_0_7_is_rebased_onto_release_0_7_not_onto_the_
     assert (folder / "platform/seven.php").is_file() and (folder / "platform/later.php").is_file()
 
 
+def test_a_worker_cut_from_release_0_8_which_has_no_carry_ref_yet_is_rebased_onto_that_line_never_main_carry(app: App, monkeypatch):
+    import subprocess
+    from journal.features.workers.support.carry_branch import CarryBranch
+    from journal.models.worker import Worker
+    monkeypatch.setattr(CarryBranch, "is_on", lambda self: True)
+    checkout, bases = app.config.root / "trackmijn", app.config.home / "bases" / "trackmijn"
+    new = bases / "release--0.8"
+    checkout.mkdir()
+    git = lambda *argv, cwd=checkout: subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=T", *argv], cwd=cwd, capture_output=True, text=True, timeout=30, check=True)
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "start")
+    git("worktree", "add", "-q", "-b", "release/0.8", str(new))
+    git("commit", "-q", "--allow-empty", "-m", "0.8 work", cwd=new)
+    git("branch", "worker/1-Ada", "release/0.8")
+    git("merge", "-q", "--no-ff", "-m", "settle 0.8 into main", "release/0.8")
+    branch = app.container.get(WorkerBranch)
+    base = branch.inner_checkout(Worker(id=1, name="Ada"), "trackmijn")
+
+    assert base == new, "the line merged into main is still the worker's base"
+    assert branch.carry.target(base) == "refs/journal/carry/release/0.8", "a line without a carry ref gets its own, never main's"
+
+
+def test_a_brief_repository_name_with_a_dot_such_as_shared_js_names_its_branch():
+    from journal.features.workers.support.worker_branch import BRIEF_BRANCH
+    assert BRIEF_BRANCH.findall("Repositories: shared.js, on release/1.7.") == ["release/1.7"]
+    assert BRIEF_BRANCH.findall("Repositories: shared.js, on release/1.7. Repositories: mobile, on release/1.5.") == ["release/1.7", "release/1.5"]
+
+
 def test_a_verifier_that_ends_with_a_typed_model_verdict_line_has_it_run_and_an_unknown_word_is_ignored():
     import types
 
