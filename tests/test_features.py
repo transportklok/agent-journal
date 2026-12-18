@@ -8685,6 +8685,54 @@ def test_a_worker_cut_from_main_and_moved_onto_a_held_base_is_judged_by_where_it
     assert branch.inner_checkout(Worker(id=6, name="Grace"), "platform") == base, "a worker cut from the base keeps it"
 
 
+def test_a_worker_keeps_the_held_base_it_was_cut_from_when_a_newer_line_descends_from_an_older_one(app: App):
+    import subprocess
+    from journal.features.workers.support.worker_branch import WorkerBranch
+    from journal.models.worker import Worker
+    checkout, bases = app.config.root / "platform", app.config.home / "bases" / "platform"
+    old, new, v2 = bases / "release--0.5", bases / "release--0.7", bases / "feature--v2"
+    checkout.mkdir()
+    git = lambda *argv, cwd=checkout: subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=T", *argv], cwd=cwd, capture_output=True, text=True, timeout=30, check=True)
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "start")
+    git("worktree", "add", "-q", "-b", "release/0.5", str(old))
+    git("commit", "-q", "--allow-empty", "-m", "0.5 work", cwd=old)
+    git("worktree", "add", "-q", "-b", "release/0.7", str(new), "release/0.5")
+    git("commit", "-q", "--allow-empty", "-m", "0.7 work", cwd=new)
+    git("worktree", "add", "-q", "-b", "feature/payroll-framework-v2", str(v2), "main")
+    git("commit", "-q", "--allow-empty", "-m", "v2 work", cwd=v2)
+    git("branch", "worker/1-Ada", "release/0.7")
+    git("branch", "worker/2-Grace", "release/0.5")
+    git("branch", "worker/3-Hopper", "main")
+    git("branch", "worker/4-Turing", "feature/payroll-framework-v2")
+    branch = app.container.get(WorkerBranch)
+    asked = lambda number, name: branch.inner_checkout(Worker(id=number, name=name), "platform")
+
+    assert asked(1, "Ada") == new, "a worker cut from release/0.7 stays there although release/0.7 descends from release/0.5"
+    assert asked(2, "Grace") == old, "a worker cut from release/0.5 stays there"
+    assert asked(3, "Hopper") == checkout, "a main worker stays on main"
+    assert asked(4, "Turing") == v2, "a payroll v2 worker stays on its feature branch"
+
+
+def test_a_worker_cut_from_release_0_7_is_rebased_onto_release_0_7_not_onto_the_older_release_0_5_it_descends_from(app: App, monkeypatch):
+    root = workspace_made(app, ("platform",))
+    bases = app.config.home / "bases" / "platform"
+    checkout = root / "platform"
+    git_run(checkout, "worktree", "add", "-q", "-b", "release/0.5", str(bases / "release--0.5"), "main")
+    committed(bases / "release--0.5", "five.php", "<?php\n// 0.5\n")
+    git_run(checkout, "worktree", "add", "-q", "-b", "release/0.7", str(bases / "release--0.7"), "release/0.5")
+    committed(bases / "release--0.7", "seven.php", "<?php\n// 0.7\n")
+    worker, folder, _ = worktree_worker(app, monkeypatch, "platform totals. Repositories: platform, on release/0.7.")
+    committed(folder / "platform", "totals.php", "<?php\n// totals\n")
+    committed(bases / "release--0.7", "later.php", "<?php\n// a later 0.7 commit\n")
+    branch = app.container.get(WorkerBranch)
+    assert branch.inner_checkout(worker, "platform") == bases / "release--0.7"
+    said = branch.rebased(branch.repositories(worker)[-1], worker)
+    assert said == "", said
+    assert git_run(folder / "platform", "merge-base", "--is-ancestor", "release/0.7", "HEAD").returncode == 0, "the worker is rebased onto release/0.7's tip"
+    assert (folder / "platform/seven.php").is_file() and (folder / "platform/later.php").is_file()
+
+
 def test_a_verifier_that_ends_with_a_typed_model_verdict_line_has_it_run_and_an_unknown_word_is_ignored():
     import types
 

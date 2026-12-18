@@ -107,7 +107,8 @@ class WorkerBranch:
             held = sorted(path for path in bases.iterdir() if (path / ".git").exists()) if bases.is_dir() else []
             tip = self.git("rev-parse", own, cwd=checkout).stdout.strip()
             tips = (self.created_from(checkout, own) or tip, *(moved for moved in self.worktree_tips(self.folder(worker) / name) if moved != tip))
-            return next((base for base in held if any(self.is_cut_from(tip, base, checkout) for tip in tips)), checkout)
+            cut = [(distance, index, base) for index, base in enumerate(held) for tip in tips if (distance := self.cut_distance(tip, base, checkout)) is not None]
+            return min(cut)[2] if cut else checkout
         for branch in self.brief_branches(worker.brief or "", name):
             base = self.base_checkout(checkout, name, branch)
             if base is not None:
@@ -191,6 +192,13 @@ class WorkerBranch:
         """Whether the worker's branch was cut from the base checkout's branch: where the two meet lies beyond the project's line. A worker cut from the project's checkout before its brief named a branch meets the base inside it, so it keeps merging there and never pours the project's branch into the base. The line is the carry ref and origin's branch as well as the checkout's HEAD, since a checkout's HEAD may lag behind both."""
         fork = self.git("merge-base", own, "HEAD", cwd=base).stdout.strip()
         return bool(fork) and not self.carry.holds(checkout, fork)
+
+    def cut_distance(self, own: str, base: Path, checkout: Path) -> int | None:
+        """How many commits the worker's tip lies beyond the base it was cut from, none when it was not cut from that base: of several held bases a tip descends from, the nearest is the one it was cut from, since a newer release line descends from the older."""
+        if not self.is_cut_from(own, base, checkout):
+            return None
+        fork = self.git("merge-base", own, "HEAD", cwd=base).stdout.strip()
+        return int(self.git("rev-list", "--count", f"{fork}..{own}", cwd=base).stdout.strip() or 0)
 
     def base_checkout(self, checkout: Path, name: str, branch: str) -> Path | None:
         path = self.config.home / BASES / name / branch.replace("/", "--")
