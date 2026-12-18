@@ -8758,6 +8758,28 @@ def test_a_worker_keeps_the_held_base_it_was_cut_from_when_a_newer_line_descends
     assert asked(4, "Turing") == v2, "a payroll v2 worker stays on its feature branch"
 
 
+def test_a_worker_cut_from_a_release_line_main_has_merged_stays_on_that_line_and_the_nearest_of_two_lines_wins(app: App):
+    import subprocess
+    from journal.features.workers.support.worker_branch import WorkerBranch
+    from journal.models.worker import Worker
+    checkout, bases = app.config.root / "trackmijn", app.config.home / "bases" / "trackmijn"
+    old, new = bases / "release--0.5", bases / "release--0.8"
+    checkout.mkdir()
+    git = lambda *argv, cwd=checkout: subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=T", *argv], cwd=cwd, capture_output=True, text=True, timeout=30, check=True)
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "start")
+    git("worktree", "add", "-q", "-b", "release/0.5", str(old))
+    git("commit", "-q", "--allow-empty", "-m", "0.5 work", cwd=old)
+    git("worktree", "add", "-q", "-b", "release/0.8", str(new), "release/0.5")
+    git("commit", "-q", "--allow-empty", "-m", "0.8 work", cwd=new)
+    git("branch", "worker/1-Ada", "release/0.5")
+    git("merge", "-q", "--no-ff", "-m", "merge release 0.8", "release/0.8")
+    git("commit", "-q", "--allow-empty", "-m", "main moves on")
+    branch = app.container.get(WorkerBranch)
+
+    assert branch.inner_checkout(Worker(id=1, name="Ada"), "trackmijn") == old, "main merged release/0.8, which holds release/0.5, yet a worker cut from release/0.5 stays on it and never falls back to main or the newer line"
+
+
 def test_a_worker_cut_from_release_0_7_is_rebased_onto_release_0_7_not_onto_the_older_release_0_5_it_descends_from(app: App, monkeypatch):
     root = workspace_made(app, ("platform",))
     bases = app.config.home / "bases" / "platform"

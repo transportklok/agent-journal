@@ -192,9 +192,12 @@ class WorkerBranch:
         return (head,) if head else ()
 
     def is_cut_from(self, own: str, base: Path, checkout: Path) -> bool:
-        """Whether the worker's branch was cut from the base checkout's branch: where the two meet lies beyond the project's line. A worker cut from the project's checkout before its brief named a branch meets the base inside it, so it keeps merging there and never pours the project's branch into the base. The line is the carry ref and origin's branch as well as the checkout's HEAD, since a checkout's HEAD may lag behind both."""
+        """Whether the worker's branch was cut from the base checkout's branch: where the two meet lies beyond the project's line. A worker cut from the project's checkout before its brief named a branch meets the base inside it, so it keeps merging there and never pours the project's branch into the base. The line is the carry ref and origin's branch as well as the checkout's HEAD, since a checkout's HEAD may lag behind both. A base the project's line has merged since still holds a worker whose branch stands at the point it was cut."""
         fork = self.git("merge-base", own, "HEAD", cwd=base).stdout.strip()
-        return bool(fork) and not self.carry.holds(checkout, fork)
+        if not fork:
+            return False
+        merged = self.carry.holds(checkout, self.git("rev-parse", "HEAD", cwd=base).stdout.strip())
+        return not self.carry.holds(checkout, fork) or (merged and fork == self.git("rev-parse", own, cwd=base).stdout.strip())
 
     def cut_distance(self, own: str, base: Path, checkout: Path) -> tuple[int, int] | None:
         """How many commits the worker's tip lies beyond the base it was cut from, then how many the base has moved past that point, none when it was not cut from that base: of several held bases a tip descends from, the nearest is the one it was cut from, since a newer release line descends from the older."""
