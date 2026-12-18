@@ -15,6 +15,7 @@ from journal.features.workers.workers_options import WorkersOptions
 from journal.repositories.setting_rows import SettingRows
 from journal.repositories.verifiers import Verifiers
 from journal.support.actor import Actor
+from journal.support.process_check import ProcessCheck
 from journal.support.rejection import Rejection
 
 VERIFIES = "verifies"
@@ -59,6 +60,13 @@ class VerifierDispatch:
         if idle:
             return self.judging(idle[0].next_judgement(brief), target, idle[0].session)
         return self.judging(Verifier(environment_id=target.environment_id, name=DIOGENES, brief=brief, provider=provider, model=model), target, "")
+
+    def retired(self, session: str, environment_id: int) -> None:
+        """Marks the verifier of a session judged, leaves its process to end its turn, and releases the next judgement."""
+        for verifier in self.verifiers.session_checkers(session):
+            judged = verifier.judged()
+            self.verifiers.save(judged if ProcessCheck.is_running(judged.pid) else judged.exited(), Actor.system())
+        self.released(environment_id)
 
     def released(self, environment_id: int) -> None:
         with self.waiting_lock(environment_id):
