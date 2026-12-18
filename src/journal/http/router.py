@@ -2,6 +2,7 @@ from contextlib import nullcontext
 from urllib.parse import unquote
 
 from journal.features.faults.support.request_time_recorder import RequestTimeRecorder
+from journal.features.faults.support.request_timer import RequestTimer
 
 from journal.support.rejection import Rejection
 from journal.support.missing_row import MissingRow
@@ -66,14 +67,12 @@ class Router:
             with self.scope.requested(lambda: request.environment, request.actor) if route.scoped else nullcontext():
                 if route.outward:
                     return route.handler(request.with_params({name: unquote(value) for name, value in params.items()}))
-                timer = self.recorder.begin(request.request_at)
-                self.stalls.begin(f"{request.method} {request.measured_path()}")
-                try:
-                    answer = self.answered(route, request.with_params({name: unquote(value) for name, value in params.items()}))
-                finally:
-                    self.stalls.end()
-                self.recorder.measured(request.method, request.measured_path(), timer.wall_ms())
-                return answer
+                with self.recorder.measuring(request.method, request.measured_path(), RequestTimer(request.request_at).wall_ms):
+                    self.stalls.begin(f"{request.method} {request.measured_path()}")
+                    try:
+                        return self.answered(route, request.with_params({name: unquote(value) for name, value in params.items()}))
+                    finally:
+                        self.stalls.end()
         except Rejection as refused:
             return Response.refused(str(refused))
         except MissingRow as missing:

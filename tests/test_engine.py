@@ -2264,10 +2264,10 @@ HELPER_CONDUCTS = {
 }
 HELPER_FLOORS = {"worker": "Void", "reviewer": "Reviewing", "verifier": "Verifying", "subagent": "Researching"}
 HELPER_VERBS = {
-    "worker": ["await begin", "await clear", "build queued", "clock-in record", "clock-out record", "doc create", "doc show", "doc update", "memory add", "memory list", "memory remove", "memory skip", "memory weigh", "output list", "output read", "output status", "output watch", "proof record", "reader list", "report create", "report show", "rule list", "rule read", "search find", "secret list", "secret run", "secret show", "stuck declare", "task log", "task show", "tests turn", "todo add", "todo check", "todo list", "worker notify", "worker peers", "worker report", "worker send"],
+    "worker": ["await begin", "await clear", "build queued", "call briefing", "clock-in record", "clock-out record", "doc create", "doc show", "doc update", "memory add", "memory list", "memory remove", "memory skip", "memory weigh", "output list", "output read", "output status", "output watch", "proof record", "reader list", "report create", "report show", "rule list", "rule read", "search find", "secret list", "secret run", "secret show", "stuck declare", "task log", "task show", "tests turn", "todo add", "todo check", "todo list", "worker notify", "worker peers", "worker report", "worker send", "worker status"],
     "reviewer": ["doc show", "memory list", "output read", "report show", "review record", "rule list", "rule read", "search find", "task show"],
     "verifier": ["verdict give", "verdict model"],
-    "subagent": ["doc create", "doc ready", "doc show", "doc update", "message list", "message recent", "output read", "plan add", "plan brief", "plan create", "plan phase", "plan ready", "plan show", "plan todos", "report create", "report ready", "report show", "report update", "rule list", "rule read", "search find", "task list", "task show"],
+    "subagent": ["check list", "doc create", "doc ready", "doc show", "doc update", "message list", "message recent", "output read", "plan add", "plan brief", "plan create", "plan phase", "plan ready", "plan show", "plan todos", "question list", "question show", "report create", "report ready", "report show", "report update", "rule list", "rule read", "search find", "task list", "task show", "worker list", "worker open"],
 }
 HELPER_LISTENERS = {
     "worker": ["CompactionMarkClear", "ContextThresholdCheck", "HookAnswer", "MemoryFading", "PluginAgentRelay", "RecordEdit", "ResearcherEnd", "ResearcherStart", "ResearchersClosed", "SubagentMessageRecord", "SubagentTurnRecord", "WorkerTurnRecord"],
@@ -3043,3 +3043,14 @@ def test_a_user_message_held_while_the_agent_is_between_turns_or_a_journal_line_
     link.type(1, "check 4 failed")
     busy.handle(ticked_busy(10 ** 12 + WAIT_LIMIT_SECONDS))
     assert not [verb for verb, fields in transmitted + transmitted_busy if verb == "keys"], (transmitted, transmitted_busy)
+
+
+def test_every_move_of_an_agent_stack_runs_under_the_machines_lock_on_a_freshly_read_agent(app: App):
+    """A reply and a push, pop or reset hold the machine's lock, so a mode switch's reply and a plan event's reply on the deferred thread never save one stale stack over the other."""
+    import inspect
+    machine = app.container.get(StateMachine)
+    assert machine.stack_lock.acquire(blocking=False) and machine.stack_lock.acquire(blocking=False), "the lock is reentrant, for a reply that hands on to a second"
+    machine.stack_lock.release(), machine.stack_lock.release()
+    for method in (StateMachine.reply, StateMachine.manual, StateMachine.push, StateMachine.pop, StateMachine.reset):
+        assert "self.stack_lock" in inspect.getsource(method), f"{method.__name__} runs under the lock"
+    assert "self.agents.find(agent.row_id)" in inspect.getsource(StateMachine.reply), "a reply starts from the agent as stored now, not as it was read before the lock"

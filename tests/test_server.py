@@ -1413,8 +1413,8 @@ def test_a_tunler_still_running_for_the_journals_address_is_ended_before_the_tun
     fake = tmp_path / "tunler"
     fake.write_text("#!/bin/sh\nsleep 30\n")
     fake.chmod(0o755)
-    stale = subprocess.Popen([str(fake), "59404", "--domain=abcdef", "--inspect=4040"])
-    counterpart = subprocess.Popen([str(fake), "59404", "--domain=ghijkl", "--inspect=4041"])
+    stale = subprocess.Popen(["/bin/sh", str(fake), "59404", "--domain=abcdef", "--inspect=4040"])
+    counterpart = subprocess.Popen(["/bin/sh", str(fake), "59404", "--domain=ghijkl", "--inspect=4041"])
     try:
         time.sleep(0.2)
         assert stale.pid in Tunler.running_subdomain("abcdef") and counterpart.pid not in Tunler.running_subdomain("abcdef"), "a tunler is known by the subdomain in its arguments"
@@ -1422,7 +1422,9 @@ def test_a_tunler_still_running_for_the_journals_address_is_ended_before_the_tun
         assert stale.pid in ended and counterpart.pid not in ended, "the one for this address is ended, the other left"
         assert stale.wait(5) is not None and counterpart.poll() is None, "it is gone, and the tunnel of another address runs on"
     finally:
-        counterpart.kill()
+        for process in (stale, counterpart):
+            process.kill()
+            process.wait()
 
 
 def test_the_shim_posts_its_environment_and_the_words_and_reads_the_exit_code_off_the_last_line(server):

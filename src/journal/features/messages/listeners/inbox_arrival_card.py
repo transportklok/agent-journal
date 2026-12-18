@@ -12,4 +12,4 @@ class InboxArrivalCard(Listener[MessageArrived]):
 
     def handle(self, event: MessageArrived) -> None:
         for agent in self.agents.main_scoped(event.environment_id):
-            self.agents.save(agent.message_arrived(), Actor.system())
+            self.agents.rewritten(agent, Actor.system(), type(agent).message_arrived)

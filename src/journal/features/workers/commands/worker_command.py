@@ -404,11 +404,11 @@ class WorkerCommand(Command):
         return 0
 
     def standing_line(self, worker: Worker) -> str:
-        spend = self.activity(worker) if worker.is_running() else f"${worker.cost_dollars:.2f} at API prices"
+        spend = self.activity(worker) if worker.is_running() and not worker.cost_dollars else f"${worker.cost_dollars:.2f} at API prices"
         return f"{'':>16}on {worker.model}, {spend}, sent back {worker.rejections()} times on this task"
 
     def activity(self, worker: Worker) -> str:
-        """What a running worker has done so far, since its cost is recorded only when its run ends."""
+        """What a running worker with no cost recorded yet has done so far."""
         agent = self.agents.session_agents({worker.session}).get(worker.session)
         return f"{agent.tool_uses if agent else 0} tool uses so far, its cost known when its run ends"
 

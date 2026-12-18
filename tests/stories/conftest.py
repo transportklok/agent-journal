@@ -16,11 +16,14 @@ from tests.stories.builder.void_provider import VoidProvider
 from tests.test_features import booted
 from journal.app import App
 from journal.config import Config
-from journal.providers.support.helper_runner import HelperRunner
+from journal.providers.support.helper_setup import HelperSetup
+from journal.features.reviewing.support.reviewer_runner import ReviewerRunner
+from journal.features.verification.support.verifier_runner import VerifierRunner
 from journal.features.workers.support.worker_runner import WorkerRunner
 from journal.models.worker import Worker
 from journal.providers.claude import Claude
 from journal.support.actor import Actor
+from journal.support.caller import ACTOR, ACTOR_TOKEN
 from tests.stories.builder.worker_steps import worker_session
 from journal.support.agent_role import AgentRole
 from journal.engine.nudge_registry import NudgeRegistry
@@ -58,9 +61,20 @@ def journal(tmp_path_factory, template_journal: Path) -> SharedJournal:
 
 def story_booted(root: Path, patch: pytest.MonkeyPatch) -> App:
     """The journal a story runs against: booted as the tests boot it, and a reviewer or verifier the journal sends is never started, its launch kept on the app with the variables its program would have had, its token among them, so the story plays its hooks instead; a worker's program is never started either, though a worker on Claude is given its session at launch, as the real launch gives it one."""
-    launches: list[dict[str, str]] = []
-    patch.setattr(HelperRunner, "run", lambda self, helper, command, environ: launches.append(environ))
     app = booted(root, patch)
+    app.runtime().jobs.stop()
+    launches: list[dict[str, str]] = []
+    setup = app.container.get(HelperSetup)
+    variables = setup.variables
+
+    def capture_launch(environment, actor, token):
+        environ = variables(environment, actor, token)
+        launches.append({ACTOR: environ[ACTOR], ACTOR_TOKEN: environ[ACTOR_TOKEN]})
+        return environ
+
+    patch.setattr(setup, "variables", capture_launch)
+    for runner in (ReviewerRunner, VerifierRunner):
+        patch.setattr(app.container.get(runner), "run", lambda helper, command, environ: None)
     patch.setattr(WorkerRunner, "start", worker_session_given)
     app.helper_launches = launches
     return app
@@ -100,7 +114,9 @@ def story(app, monkeypatch, request, copies):
     played.typed = typed
     for mark in request.node.iter_markers(START_MARK):
         played.reach(mark.args[0])
+        initial_path = list(played.path)
         played.plays_in(request.param if isinstance(mark.args[1], tuple) else mark.args[1])
+        played.path = initial_path
     played.scope = story_scope(request)
     for mark in request.node.iter_markers(SETTINGS_MARK):
         played.user_sets(*mark.args)
@@ -118,7 +134,7 @@ def story(app, monkeypatch, request, copies):
     gaps.known([nudge.key for nudge in app.container.get(NudgeRegistry).all()], [option.key for option in app.container.get(Registry).options()])
     gaps.played(played.line_keys, set(reads.keys))
     overlays = request.config.stash.setdefault(OVERLAYS, {})
-    overlays.setdefault(f"{played.program.__name__} {played.mode}", PathOverlay()).add(request.node.name, played.path)
+    overlays.setdefault(f"{played.program.__name__} {played.mode} {played.scope.value}", PathOverlay()).add(request.node.name, played.path)
     request.config.stash.setdefault(WALKED, set()).update(played.log.walked)
     request.config.stash[SCENARIOS_RUN] = request.config.stash.get(SCENARIOS_RUN, 0) + 1
 

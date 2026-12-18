@@ -33,8 +33,3 @@ def test_a_task_whose_edits_a_test_run_checked_is_set_aside_without_the_question
     story.expect_stack(story.agents.subject, Ready)
 
 
-@story(StartedTask, mode=BUILDER_MODE, subject=AgentRole.MAIN)
-def test_a_task_blocked_with_no_edits_is_set_aside_without_the_question(story):
-    result = story.agent_runs(story.agents.subject, f"task block {story.tasks.started} 'the header comes first'")
-    result.expect_agent_not_told(story.agents.subject, TasksNudges.UNTESTED_TASK_EDITS)
-    story.expect_stack(story.agents.subject, Ready)

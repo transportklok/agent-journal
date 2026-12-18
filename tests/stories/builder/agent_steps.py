@@ -239,7 +239,8 @@ class AgentSteps:
         return self.hooked(agent, f"agent runs in its own background {line.split()[0]}", "PreToolUse", tool_name=self.tools.shell, tool_input={"command": line, "run_in_background": True})
 
     def agent_runs_in_the_shell(self, agent: StoryAgent, line: str) -> StepResult:
-        return self.hooked(agent, f"agent runs in the shell {line.split()[0]}", "PreToolUse", tool_name=self.tools.shell, tool_input={"command": line})
+        shown = line.replace(str(self.app.config.root), "<project>")
+        return self.hooked(agent, f"agent runs in the shell {shown}", "PreToolUse", tool_name=self.tools.shell, tool_input={"command": line})
 
     def agent_runs_in_the_shell_as_argv(self, agent: StoryAgent, *argv: str) -> StepResult:
         return self.hooked(agent, f"agent runs in the shell {argv[0]}", "PreToolUse", tool_name=self.tools.shell, tool_input={"command": list(argv)})

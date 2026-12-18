@@ -94,6 +94,9 @@ def outcome(text: str) -> dict[str, int]:
 def failure_lines(text: str) -> list[str]:
     lines, keeping = [], False
     for line in text.splitlines():
+        if line.startswith("story paths, failed:"):
+            lines.append(line)
+            continue
         if FAILURE_START.match(line) or SUMMARY_START.match(line):
             keeping = True
         if keeping and COUNTS.search(line) and " in " in line and line.startswith("="):

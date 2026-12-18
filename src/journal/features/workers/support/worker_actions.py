@@ -428,7 +428,7 @@ class WorkerActions:
             worker = self.workers.find(n)
             folder = self.branch.folder(worker)
             if not worker.adopted:
-                raise Rejection(f"worker {n} is not retired: `journal worker complete {n}` or `journal worker discard {n}` first")
+                raise Rejection(f"worker {n} is not retired: run journal worker complete or journal worker discard first")
             if not worker.worktree or not folder.is_dir():
                 raise Rejection(f"worker {n} has no worktree at {folder}")
             users = self.users.users(folder)

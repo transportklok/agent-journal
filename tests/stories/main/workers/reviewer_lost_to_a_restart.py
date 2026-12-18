@@ -40,6 +40,7 @@ def test_a_reviewer_whose_process_is_gone_hands_the_work_back_when_the_journal_s
     reviewer = a_reviewer_takes_the_work_and_a_restart_kills_its_process(story)
     story.expect_row("reviewers", reviewer, {"state": ReviewerState.REVIEWING})
     the_journal_starts_again(story)
+    story.observed("the journal starts after the reviewer process was lost", None, None)
     story.expect_row("reviewers", reviewer, {"state": ReviewerState.ENDED})
     story.expect_worker(story.agents.workers.first(), review_pending=False)
     story.expect_stack(story.agents.subject, Orchestrating)

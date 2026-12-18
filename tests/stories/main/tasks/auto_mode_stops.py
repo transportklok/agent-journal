@@ -1,3 +1,4 @@
+from journal.engine.states.panicking import Panicking
 from journal.engine.safety_conduct import PANIC_REFUSAL_COUNT
 from journal.features.messages.messages_nudges import MessagesNudges
 from journal.features.tasks.states.external_wait import ExternalWait
@@ -27,8 +28,14 @@ def test_held_stops_count_from_nothing_again_once_the_agent_works_between_them(s
 
 @story(LoopedStops, mode=BUILDER_MODE, subject=AgentRole.MAIN)
 def test_after_a_dead_loop_let_a_stop_through_the_agents_next_work_holds_its_stops_again_from_nothing(story):
-    story.agent_stops(story.agents.subject)
-    story.agent_reads(story.agents.subject)
+    result = story.agent_stops(story.agents.subject)
+    result.expect_allowed()
+    result.expect_agent_told_nothing(story.agents.subject)
+    story.expect_task(story.tasks.started, state=TaskState.STARTED)
+    story.expect_stack(story.agents.subject, Ready, Working, Panicking)
+
+    story.agent_reads(story.agents.subject).expect_allowed()
+    story.expect_stack(story.agents.subject, Ready, Working)
     for _ in range(PANIC_REFUSAL_COUNT - 1):
         result = story.agent_stops(story.agents.subject)
         result.expect_refused(story.agents.subject, TasksNudges.TASK_CONTINUATION)

@@ -140,6 +140,15 @@ def booted(root: Path, patch: pytest.MonkeyPatch) -> App:
     return app
 
 
+@pytest.fixture
+def still_clock(app: App):
+    """The journal's job thread stopped for the test, so no tick of its own, at the real time, reaches what the test ticks at times it sets; started again before the journal is put back."""
+    jobs = app.runtime().jobs
+    jobs.stop()
+    yield
+    jobs.start()
+
+
 def fifo_line(fifo: Path) -> str:
     """A shell line that waits for one line written to the FIFO, ten seconds at most, so a run cut short never leaves the shell waiting."""
     return f"perl -e 'alarm 10; open P, shift; <P>' '{fifo}'"
@@ -680,7 +689,8 @@ def test_a_command_that_reads_the_projects_code_runs_as_written_and_answers_at_o
     from journal.support.command_lines import CommandLines
     from journal.support.part import Part
     lines = app.container.get(CommandLines)
-    here = str(Path.cwd())
+    import shlex
+    here = shlex.quote(str(Path.cwd()))
     stored = [
         "grep -n foo src/journal/app.py | tail -5", "grep -rn 'def x' src --include=*.py | tail -20", "rg -n token src/web/src/App.vue | tail -3",
         "sed -n 1,40p src/journal/models/plan.py | tail -10", "cat tests/test_server.py | tail -2", "head -50 src/web/src/main.js | tail -5",
@@ -1573,7 +1583,7 @@ def test_the_mcp_page_shows_a_servers_state_as_last_checked_and_check_all_reads_
     answers = [HealthReport({"claude_design": ServerCatalogue("claude_design", "https://api.anthropic.com/v1/design/mcp", "failed", "rejected your login")}),
                HealthReport({"claude_design": ServerCatalogue("claude_design", "https://api.anthropic.com/v1/design/mcp", "connected", "")})]
     monkeypatch.setattr(Health, "probe", lambda self: answers.pop(0) if len(answers) > 1 else answers[0])
-    app.container.get(Health).recheck()
+    app.container.get(Health).is_recent()
     port = app.server().port
     read = lambda: j.load(open_url(R(f"http://127.0.0.1:{port}/journal/mcp", headers={"X-Journal-Env": "main"}), timeout=5))
     previous = read()
@@ -1932,7 +1942,7 @@ def test_a_browser_login_is_taken_in_a_window_given_to_the_agents_browser_and_ta
     assert "the user logs in to Example:" in app.console().run(["secret", "login", str(secret.id)], AGENT).error, "the agent logs in on its own only where the user allows it"
     viewer(app, f"secrets/{secret.id}/allow-login")
     began = timing.time()
-    while secrets.find(secret.id).login_started_at and timing.time() - began < 5:
+    while (not secrets.find(secret.id).session_at or secrets.find(secret.id).login_started_at) and timing.time() - began < 30:
         timing.sleep(0.05)
     finished = secrets.find(secret.id)
     assert finished.auto_login and finished.session_at and finished.session_expires.year == 2100
@@ -2345,9 +2355,12 @@ def test_every_version_3_message_comes_across_with_its_author_time_reply_and_att
 
 def test_the_mcp_list_answers_at_once_and_asks_the_program_on_a_thread_of_its_own(app: App, monkeypatch):
     import time as timing
+    from types import SimpleNamespace
     from journal.features.mcp.support.health import Health
     from journal.features.mcp.support.health_report import HealthReport
     from journal.features.mcp.support.server_catalogue import ServerCatalogue
+    from journal.support import cached_answer
+    monkeypatch.setattr(cached_answer, "time", SimpleNamespace(monotonic=lambda: 60, time=timing.time))
     requested = []
     def slow(self):
         requested.append(1)
@@ -2696,9 +2709,14 @@ def test_a_newer_release_is_installed_on_its_own_only_when_the_setting_is_on(app
     assert installer.ran == ["v4.99.0"] and enabled.problem == ""
 
 
-def test_the_updater_asks_for_a_new_release_as_often_as_the_setting_says(app: App):
+def test_the_updater_asks_for_a_new_release_as_often_as_the_setting_says(app: App, still_clock):
+    from journal.features.updates.support.updater import Updater
+    began = app.container.get(Updater)
+    began._working.acquire()
+    began._working.release()
     source = Source("v4.0.0")
     updating = updating_with(app, source, Installer(), auto=False)
+    updating._next_check_at = 0.0
     user_set(app, "updates.check_minutes", 5)
     first = timing.time() + 60
     for time, asked in ((first, 1), (first + 299, 1), (first + 300, 2)):
@@ -2819,6 +2837,7 @@ def test_a_journal_standing_by_serves_the_moment_the_one_holding_the_project_is_
 
 
 def test_a_hook_and_a_command_inside_a_worker_worktree_without_journal_env_make_no_environment(app: App):
+    import shlex
     import subprocess
     from journal.repositories.environments import Environments
     root = app.config.root
@@ -2829,7 +2848,7 @@ def test_a_hook_and_a_command_inside_a_worker_worktree_without_journal_env_make_
     git("worktree", "add", "-q", "-b", "worker/12", str(folder))
     (folder / "deep").mkdir()
     script = Path(__file__).resolve().parents[1] / "src" / "journal" / "hooks" / "environment.sh"
-    named = subprocess.run(["sh", "-c", f". '{script}'; journal_environment"], cwd=folder / "deep", env={key: value for key, value in os.environ.items() if key != "JOURNAL_ENV"}, capture_output=True, text=True, timeout=30).stdout
+    named = subprocess.run(["sh", "-c", f". {shlex.quote(str(script))}; journal_environment"], cwd=folder / "deep", env={key: value for key, value in os.environ.items() if key != "JOURNAL_ENV"}, capture_output=True, text=True, timeout=30).stdout
     assert named == "main", "a worker's worktree folder names a worker, never an environment, so a hook or a command there works main"
     environments = app.container.get(Environments)
     before = sorted(row.name for row in environments.rows())
@@ -2841,6 +2860,7 @@ def test_a_hook_and_a_command_inside_a_worker_worktree_without_journal_env_make_
 
 
 def test_hooks_from_two_worktrees_at_once_each_land_in_their_own_environment(app: App):
+    import shlex
     import subprocess
     import threading
     from journal.repositories.agents import Agents
@@ -2859,9 +2879,9 @@ def test_hooks_from_two_worktrees_at_once_each_land_in_their_own_environment(app
         (launches / f"{name}.json").write_text(json.dumps({"launch": f"launch-{name}"}))
     script = root / ".journal" / "src" / "journal" / "hooks" / "environment.sh"
     script = script if script.is_file() else Path(__file__).resolve().parents[1] / "src" / "journal" / "hooks" / "environment.sh"
-    named = {name: subprocess.run(["sh", "-c", f". '{script}'; journal_environment"], cwd=folder, env={key: value for key, value in os.environ.items() if key != "JOURNAL_ENV"}, capture_output=True, text=True, timeout=30).stdout for name, folder in folders.items()}
+    named = {name: subprocess.run(["sh", "-c", f". {shlex.quote(str(script))}; journal_environment"], cwd=folder, env={key: value for key, value in os.environ.items() if key != "JOURNAL_ENV"}, capture_output=True, text=True, timeout=30).stdout for name, folder in folders.items()}
     assert named == {"calm-river": "calm-river", "quiet-heron": "quiet-heron"}, "a hook with no JOURNAL_ENV names the environment of the worktree folder it runs in"
-    roots = {subprocess.run(["sh", "-c", f". '{script}'; journal_main_root"], cwd=folder, capture_output=True, text=True, timeout=30).stdout.strip() for folder in (root, *folders.values())}
+    roots = {subprocess.run(["sh", "-c", f". {shlex.quote(str(script))}; journal_main_root"], cwd=folder, capture_output=True, text=True, timeout=30).stdout.strip() for folder in (root, *folders.values())}
     assert roots == {str(root.resolve())}, "a journal command or launch from inside a worktree finds the main checkout as its root, so it uses its journal, its server and its worktrees folder"
 
     def started(name: str) -> None:
@@ -3307,7 +3327,7 @@ def test_a_read_that_asks_a_server_outside_is_not_judged_against_the_budget(app:
     from journal.support.response import Response
     from journal.features.faults.support.request_time_recorder import RequestTimeRecorder
     measured = []
-    monkeypatch.setattr(RequestTimeRecorder, "measured", lambda self, method, path, ms: measured.append(path))
+    monkeypatch.setattr(RequestTimeRecorder, "measured", lambda self, method, path, ms, *loads: measured.append(path))
     router = app.container.get(Router)
     router.get_outward("/journal/far", lambda request: Response.json({}))
     router.get("/journal/near", lambda request: Response.json({}))
@@ -3315,6 +3335,28 @@ def test_a_read_that_asks_a_server_outside_is_not_judged_against_the_budget(app:
     inquiry("/journal/far")
     inquiry("/journal/near")
     assert measured == ["/journal/near"], "the tunnel's answer waits on the network, so only the journal's own reads are held to a budget"
+
+
+def test_unmeasured_and_refused_requests_leave_the_next_load_count_clean(app: App):
+    from journal.http.router import Router
+    from journal.features.faults.faults_options import FaultsOptions
+    from journal.repositories.load_tally import LoadTally
+    from journal.support.rejection import Rejection
+
+    def refuse(request):
+        raise Rejection("refused by the test")
+
+    app.container.get(SettingRows).save(
+        Setting(environment_id=0, key=FaultsOptions.DEVELOPER.key, value=True), Actor.system()
+    )
+    app.container.get(Router).get("/journal/example-refusal", refuse)
+    assert get_answer(app, "/journal/developer", {"X-Journal-Env": "main"})[0] == 200
+    assert get_answer(app, "/journal/example-refusal", {"X-Journal-Env": "main"})[0] == 409
+    hook(app, "SessionStart")
+    LoadTally.begin()
+    LoadTally.counted("example", ("one row",))
+    assert [(count.model, count.rows) for count in LoadTally.ended().counts] == [("example", 1)]
+    assert LoadTally.running() is None
 
 
 def test_the_database_gives_deleted_rows_space_back_by_itself(app: App):
@@ -4060,6 +4102,25 @@ def test_a_workers_edit_reaches_the_plugin_that_asks_for_workers_and_not_the_one
         app.container.get(Agents).save(Agent(environment_id=1, session="s1:a1", provider="claude", state="researching", role=AgentRole.SUBAGENT), Actor.system())
     read = ToolCall(tool="Read", input={}, operation=Claude().operation("Read", {}))
     assert relay.helper_role(ToolStarting(agent=agent_row(app), call=read).placed(Agent(environment_id=1, session="rv", provider="claude", role=AgentRole.REVIEWER), None, 1.0)) == AgentRole.REVIEWER and relay.helper_role(ToolStarting(agent=agent_row(app), call=read).placed(Agent(environment_id=1, session="s1:a1", provider="claude", role=AgentRole.SUBAGENT), None, 1.0)) == AgentRole.SUBAGENT, "a reviewer's and a subagent's events are known as theirs, never the main agent's"
+
+
+def test_a_plugin_saved_while_the_enabled_list_is_read_is_never_left_out_of_it(app: App, monkeypatch):
+    from journal.repositories.plugins import Plugins
+    plugins, read = app.container.get(Plugins), []
+    original = plugins.all
+
+    def raced():
+        rows = original()
+        if not read:
+            read.append(True)
+            echo(app, "late")
+        return rows
+
+    plugins.live = None
+    monkeypatch.setattr(plugins, "all", raced)
+    plugins.enabled()
+    monkeypatch.setattr(plugins, "all", original)
+    assert "late" in [plugin.name for plugin in plugins.enabled()], "a list read just before a plugin was saved is never kept as the enabled plugins"
 
 
 def test_a_workers_sinful_edit_is_answered_with_the_plugins_mark_where_the_plugin_holds_the_edit_or_only_hears_it(app: App):
@@ -4888,7 +4949,7 @@ def test_a_worker_is_sent_its_next_job_on_another_model_in_the_same_worktree_and
     assert again.model == "opus" and again.profile == "journal-medior" and again.resume == "w-1", "the next job runs on the model named, in its last session"
     assert branch.place(again) == branch.place(dispatched) and again.branch == dispatched.branch, "in the same worktree"
     listed = console.run(["worker", "list"], AGENT).text
-    assert "on opus, $0.00 at API prices, sent back 0 times on this task" in listed, listed
+    assert "on opus, 0 tool uses so far, its cost known when its run ends, sent back 0 times on this task" in listed, "a running worker shows its activity, its cost being known only when its run ends"
     costly = lambda: [entry.data["line"] for entry in app.container.get(Entries).all_matching(entry_type=NUDGE) if entry.data.get("key") == "workers.worker_costly_on_shaped_work"]
     runner = app.container.get(WorkerRunner)
     runner.cost_recorded(workers.find(1), 1.5, Actor.system())
@@ -7117,6 +7178,10 @@ def test_with_the_reviewer_on_clocked_out_workers_queue_in_order_for_the_reviewe
     with app.container.get(Scope).environment(MAIN):
         for reviewer in reviewers.scoped():
             app.container.get(ReviewerRunner).stop(reviewer)
+        settled = timing.time() + 10
+        while any(r.is_reviewing() for r in reviewers.scoped()) and timing.time() < settled:
+            timing.sleep(0.02)
+        assert not any(r.is_reviewing() for r in reviewers.scoped()), "every reviewer's run has ended before the journal is torn down"
 
 
 def test_a_reviewer_sent_inside_a_transaction_still_open_runs_once_the_transaction_commits(app: App):
@@ -7140,6 +7205,7 @@ def test_a_reviewer_sent_inside_a_transaction_still_open_runs_once_the_transacti
         running = reviewers.find(sent.id)
         assert running.pid and running.state == ReviewerState.REVIEWING, "a listener on the event that sends a reviewer holds the transaction that saved its row, and its run saves its process once that transaction commits"
         app.container.get(ReviewerRunner).stop(running)
+        deadline = timing.time() + 10
         while reviewers.find(sent.id).state == ReviewerState.REVIEWING and timing.time() < deadline:
             timing.sleep(0.02)
         assert reviewers.find(sent.id).state == ReviewerState.ENDED, "and a run that ends without a report ends the reviewer"

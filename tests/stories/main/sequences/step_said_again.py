@@ -11,10 +11,13 @@ FIRST_STEP = 1
 
 
 @story(SequenceRun, mode=BUILDER_MODE, subject=AgentRole.MAIN)
-def test_the_step_is_told_at_the_start_after_a_compaction(story):
+def test_the_step_is_told_at_the_start_and_after_the_overview_after_a_compaction(story):
     result = story.context_is_compacted()
     result.expect_agent_told(story.agents.subject, SequencesNudges.PENDING_STEP, n=story.sequences.first, step=FIRST_STEP)
     story.expect_stack(story.agents.subject, Ready, FollowingSequence, ReadingOverview)
+    result = story.agent_looks_at_the_overview(story.agents.subject)
+    result.expect_agent_told(story.agents.subject, SequencesNudges.PENDING_STEP, n=story.sequences.first, step=FIRST_STEP)
+    story.expect_stack(story.agents.subject, Ready, FollowingSequence)
 
 
 @story(SequenceRun, mode=BUILDER_MODE, subject=AgentRole.MAIN)

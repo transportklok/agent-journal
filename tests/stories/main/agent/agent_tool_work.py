@@ -10,7 +10,8 @@ WORK_BY_COMMAND = (("pytest -q", "testing"), ("npm --prefix src/web run build", 
 @story(WorkingAgent, mode=BUILDER_MODE, subject=AgentRole.MAIN)
 def test_an_agents_tool_work_names_a_test_run_or_a_build_by_the_shell_line_in_hand(story):
     for line, work in WORK_BY_COMMAND:
-        story.agent_runs_in_the_shell(story.agents.subject, line)
+        story.agent_runs_in_the_shell(story.agents.subject, line).expect_allowed()
+        story.expect_stack(story.agents.subject, Ready)
         result = story.user_opens(f"/journal/agents?ids={story.main_agent_id()}")
         result.expect_viewer_part(("rows", 0, "tool_work"), work)
         story.agent_has_run_printing(story.agents.subject, line, "")

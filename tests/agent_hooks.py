@@ -93,3 +93,19 @@ def tick_at(app, later: float, silence_seconds: float) -> list:
             return clock.ticked(Ticked(silence_seconds=silence_seconds, agent=agent).placed(agent, None, source.seconds()))
         finally:
             source.pin(clock.held_at)
+
+
+def wired_project_root(settings: dict, folder):
+    """Run the hook's root lookup without starting the hook itself."""
+    import os
+    from pathlib import Path
+    import subprocess
+
+    command = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+    lookup, _, _ = command.partition("; test -f ")
+    result = subprocess.run(
+        ["sh", "-c", lookup + '; printf "%s" "$root"'],
+        env={**os.environ, "CLAUDE_PROJECT_DIR": str(folder)},
+        cwd=folder, capture_output=True, text=True, timeout=10, check=True,
+    )
+    return Path(result.stdout)

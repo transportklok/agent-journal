@@ -12,7 +12,7 @@ NO_REVIEWER, ONE_REVIEWER = 0, 1
 def journal_queues_unreviewed_work(story) -> None:
     from journal.engine.clock import Clock
     story.app.container.get(ReviewBacklog).tick(story.app.container.get(Clock).held_at)
-    story.app.runtime().deferred.drain()
+    story.observed("the journal checks for work that still needs a review", None, None)
 
 
 @story(OrchestratorWorkerDelivered, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)

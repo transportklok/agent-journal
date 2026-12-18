@@ -1,3 +1,4 @@
+import threading
 from journal.engine.base_state import BaseState
 from journal.engine.conduct import Conduct
 from journal.support.agent_role import AgentRole
@@ -51,6 +52,7 @@ class StateMachine:
     def __init__(self, agents: Agents, states: StatesCatalogue, nudger: Nudger, bus: Bus, settings: SettingRows, features: FeatureRegistry, scope: Scope, entries: Entries, readers: DataReaders, sessions: SessionAgents, tracker: DemandTracker, assigners: AssignerResolution, delivery: Delivery, changes: StackChanges, returns: DecisionReturns) -> None:
         self.agents, self.states, self.nudger, self.bus, self.tracker, self.assigners, self.delivery, self.changes = agents, states, nudger, bus, tracker, assigners, delivery, changes
         self.listener_index = ListenerIndex({})
+        self.stack_lock = threading.RLock()
         self.returns = returns
         self.settings, self.features, self.scope, self.entries, self.readers, self.sessions = settings, features, scope, entries, readers, sessions
 
@@ -102,7 +104,9 @@ class StateMachine:
         return self.agents.find(agent.row_id)
 
     def reply(self, agent: Agent, event: AgentEvent | RowEvent) -> MachineReply:
-        return self.stack_reply(agent if isinstance(event, RowEvent) else self.assigned(agent, event), event)
+        with self.stack_lock:
+            current = self.agents.find(agent.row_id)
+            return self.stack_reply(current if isinstance(event, RowEvent) else self.assigned(current, event), event)
 
     def stack_reply(self, agent: Agent, event: AgentEvent | RowEvent) -> MachineReply:
         settings = self.top_state()
@@ -138,21 +142,28 @@ class StateMachine:
         return MachineReply(next_answer.agent, next_answer.bottom_state, Decision.allowed_with(lines), (*answered.keystrokes, *next_answer.keystrokes), (*answered.remarks, *next_answer.remarks))
 
     def push(self, session: str, environment_id: int, destination: BaseState, actor: Actor, text: str) -> MachineReply:
-        agent = self.sessions.agent(session, environment_id)
-        return self.manual(agent, self.states.stack(agent).pushed(destination), actor, text)
+        with self.stack_lock:
+            agent = self.sessions.agent(session, environment_id)
+            return self.manual(agent, self.states.stack(agent).pushed(destination), actor, text)
 
     def pop(self, session: str, environment_id: int, actor: Actor, text: str) -> MachineReply:
-        agent = self.sessions.agent(session, environment_id)
-        return self.manual(agent, self.states.stack(agent).popped(), actor, text)
+        with self.stack_lock:
+            agent = self.sessions.agent(session, environment_id)
+            return self.manual(agent, self.states.stack(agent).popped(), actor, text)
 
     def reset(self, session: str, environment_id: int, actor: Actor, text: str) -> MachineReply:
-        agent = self.sessions.agent(session, environment_id)
-        return self.manual(agent, self.states.reset_stack(self.states.stack(agent)), actor, text)
+        with self.stack_lock:
+            agent = self.sessions.agent(session, environment_id)
+            return self.manual(agent, self.states.reset_stack(self.states.stack(agent)), actor, text)
 
     def compactions_ended(self) -> list[MachineReply]:
         return [self.manual(agent, self.states.stack(agent).popped(), Actor.system(), JOURNAL_START) for agent in self.agents.global_state(Compacting.name)]
 
     def manual(self, agent: Agent, following: Stack, actor: Actor, text: str) -> MachineReply:
+        with self.stack_lock:
+            return self.moved_by_hand(self.agents.find(agent.row_id), following, actor, text)
+
+    def moved_by_hand(self, agent: Agent, following: Stack, actor: Actor, text: str) -> MachineReply:
         machine_answer = self.hook_machine(self.states.stack(agent), following, self.top_state(), self.readers.agent_data(agent))
         resolved = self._store(agent, machine_answer, text, actor)
         if machine_answer.refusal:
