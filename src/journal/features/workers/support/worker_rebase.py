@@ -58,5 +58,5 @@ class WorkerRebase:
     @staticmethod
     def worker_line(heads: str, clashing: str) -> str:
         if clashing:
-            return f"The journal rebased your worktree onto the project's branch, at {heads}, and {clashing}. {REBASE_STEPS}, then go on with your task."
-        return f"The journal rebased your worktree onto the project's branch, at {heads}, so files may have changed under you; your own changes are kept. Go on with your task."
+            return f"The journal rebased your worktree onto the project's branch, at {heads}, and {clashing}. {REBASE_STEPS}. Your clock-out has not stood yet: then run journal clock-out again."
+        return f"The journal rebased your worktree onto the project's branch, at {heads}, so files may have changed under you; your own changes are kept. Your clock-out has not stood yet: your task is done only when journal clock-out prints that you clocked out, so run journal clock-out again now."

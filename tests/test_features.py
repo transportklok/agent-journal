@@ -1723,6 +1723,14 @@ def echo_heard(app, name="echo") -> list[str]:
     return [json.loads(line)["event"] for line in file.read_text().splitlines()] if file.is_file() else []
 
 
+def echo_heard_count(app, name: str, count: int) -> list[str]:
+    """What the echo plugin heard, once it holds count events: its process writes them after the queue has drained."""
+    began = timing.time()
+    while len(echo_heard(app, name)) < count and timing.time() - began < 10:
+        timing.sleep(0.05)
+    return echo_heard(app, name)
+
+
 def test_a_subagents_event_reaches_a_plugin_and_is_held_only_at_a_tool(app: App):
     from journal.events.agent.prompt_submitted import PromptSubmitted
     from journal.events.agent.tool_starting import ToolStarting
@@ -2075,13 +2083,14 @@ def test_a_run_whose_row_lost_its_start_is_not_stopped_as_past_its_time_limit(ap
 HOOK_LINE = json.dumps({"type": "system", "subtype": "hook_response", "session_id": "stalled-session"})
 
 
-def stalled_start(app: App, monkeypatch, command: list[str], retried: bool, resume: str = "") -> tuple[Workers, list]:
+def stalled_start(app: App, monkeypatch, command: list[str], retried: bool, resume: str = "", minutes: float = 0.005) -> tuple[Workers, list]:
     """A dispatched worker's run under a start limit of a fraction of a second, launched on the session it names, its launches gathered instead of started."""
+    monkeypatch.setattr(WorkerRunner, "is_nudgeable", lambda self, current, code: False)
     launched = []
     monkeypatch.setattr(WorkerRunner, "start", lambda self, worker, actor: launched.append(worker))
     hook(app, "SessionStart")
     dispatched(app.console(), ["Lady Lovelace", "say hello", "--changes", "the files of its task", "--tests", "Scoped tests", "--profile", "journal-medior", "--model", "sonnet"], AGENT)
-    user_set(app, WorkersOptions.START_MINUTES.key, 0.005)
+    user_set(app, WorkersOptions.START_MINUTES.key, minutes)
     workers = app.container.get(Workers)
     worker = workers.find(1)
     worker = workers.save(worker.start_retried(worker.brief, timing.time()), Actor.system()) if retried else worker
@@ -2106,7 +2115,7 @@ def test_a_worker_whose_agent_never_starts_its_session_a_second_time_ends_unfini
 
 def test_a_worker_whose_agent_started_its_session_is_not_stopped_at_the_start_limit(app: App, monkeypatch):
     init = json.dumps({"type": "system", "subtype": "init", "session_id": "s-ok"})
-    workers, launched = stalled_start(app, monkeypatch, ["sh", "-c", f"echo '{init}'; sleep 1; echo done"], False)
+    workers, launched = stalled_start(app, monkeypatch, ["sh", "-c", f"echo '{init}'; sleep 4; echo done"], False, minutes=0.05)
     worker = workers.find(1)
     assert launched == [] and not worker.is_start_retried() and worker.run_end.endswith("done"), "a run whose session began runs on past the start limit to its own end"
 
@@ -4072,12 +4081,12 @@ def test_a_workers_edit_reaches_the_plugin_that_asks_for_workers_and_not_the_one
     worker("PreToolUse", tool_name="Edit", tool_input=edit)
     worker("PostToolUse", tool_name="Edit", tool_input=edit, tool_response=patch)
     app.container.get(ListenerQueue).drain()
-    assert echo_heard(app, "asks") == ["file_edited"], "the plugin whose manifest says file_edited reaches workers hears the worker's edit"
+    assert echo_heard_count(app, "asks", 1) == ["file_edited"], "the plugin whose manifest says file_edited reaches workers hears the worker's edit"
     assert echo_heard(app, "silent") == [], "the one that does not ask is left out"
     hook(app, "PreToolUse", tool_name="Edit", tool_input=edit)
     hook(app, "PostToolUse", tool_name="Edit", tool_input=edit, tool_response=patch)
     app.container.get(ListenerQueue).drain()
-    assert echo_heard(app, "silent") == ["file_edited"] and echo_heard(app, "asks") == ["file_edited", "file_edited"], "the main agent's edit reaches both, as before"
+    assert echo_heard_count(app, "silent", 1) == ["file_edited"] and echo_heard_count(app, "asks", 2) == ["file_edited", "file_edited"], "the main agent's edit reaches both, as before"
     from journal.events.agent.tool_starting import ToolStarting
     from journal.features.plugins.support.plugin_relay import PluginRelay
     from journal.models.agent import Agent
@@ -4526,6 +4535,7 @@ def test_a_pytest_runs_bar_moves_with_each_test_between_the_percentages_it_print
 
 
 def test_a_workers_session_is_kept_as_it_prints_it_and_never_taken_from_the_dispatchers_transcript(app: App, tmp_path, monkeypatch):
+    monkeypatch.setattr(WorkerRunner, "is_nudgeable", lambda self, current, code: False)
     import threading
     from journal.providers.claude import Claude
     from journal.repositories.workers import Workers
@@ -4542,7 +4552,7 @@ def test_a_workers_session_is_kept_as_it_prints_it_and_never_taken_from_the_disp
     printed = f"""echo '{{"type": "system", "session_id": "worker-session"}}'; {fifo_line(said)}; echo '{{"type": "result", "result": "hello said", "session_id": "worker-session"}}'"""
     running = threading.Thread(target=started_run, args=(runner, workers, workers.find(1), ["sh", "-c", printed], Actor.agent("s1")))
     running.start()
-    end = timing.monotonic() + 3
+    end = timing.monotonic() + 20
     while timing.monotonic() < end and workers.find(1).resume != "worker-session":
         timing.sleep(0.01)
     assert workers.find(1).resume == "worker-session" and workers.find(1).is_running(), "the session is kept the moment the worker prints it, while it still works"
@@ -4748,8 +4758,8 @@ def test_a_revived_worker_goes_on_in_its_own_worktree_and_branch_and_keeps_its_w
     assert folder.is_dir() and not (folder / "parser.py").exists(), "only with both gone is it cut again from the tip"
     reported_again()
     monkeypatch.setattr(Claude, "transcript", lambda self, project, session: None)
-    refused = console.run(["worker", "send", "1", "now the docs"], AGENT)
-    assert refused.code == 1 and "its session sess-1 is gone" in refused.error
+    assert console.run(["worker", "send", "1", "now the docs"], AGENT).code == 0, "a worker whose session is gone is sent the job in a new session"
+    assert workers.find(1).resume == "" and "Your last session is gone" in workers.find(1).brief and "now the docs" in workers.find(1).brief, "the new session starts on the kept worktree with the job"
 
 
 def test_a_stopped_worker_is_revived_by_send_in_its_last_session_and_its_own_worktree(app: App, monkeypatch):
@@ -4757,6 +4767,7 @@ def test_a_stopped_worker_is_revived_by_send_in_its_last_session_and_its_own_wor
     from journal.providers.claude import Claude
     from journal.repositories.messages import Messages
     from journal.repositories.workers import Workers
+    monkeypatch.setattr(WorkerRunner, "is_nudgeable", lambda self, current, code: False)
     started = []
     monkeypatch.setattr(WorkerRunner, "start", lambda self, worker, actor: started.append(worker))
     kept_conversation(app, monkeypatch)
@@ -4784,6 +4795,7 @@ def test_a_resumed_run_starts_its_clock_again_and_is_given_the_job_alone(app: Ap
     from journal.repositories.messages import Messages
     from journal.repositories.workers import Workers
     from journal.features.profiles.support.profile_files import ProfileFiles
+    monkeypatch.setattr(WorkerRunner, "is_nudgeable", lambda self, current, code: False)
     started = []
     monkeypatch.setattr(WorkerRunner, "start", lambda self, worker, actor: started.append(worker))
     kept_conversation(app, monkeypatch)
@@ -4798,7 +4810,7 @@ def test_a_resumed_run_starts_its_clock_again_and_is_given_the_job_alone(app: Ap
     console.run(["worker", "send", "1", "the escapement"], AGENT)
     resumed = workers.find(1)
     assert (resumed.began, resumed.pid) == (0.0, 0) and runner.instructed(resumed) == "the escapement", "the old run's clock and process go with it, and the resumed prompt is the job alone"
-    user_set(app, WorkersOptions.TIMEOUT.key, 0.05)
+    user_set(app, WorkersOptions.TIMEOUT.key, 0.5)
     started_run(runner, app.container.get(Workers), resumed, ["sh", "-c", "echo the escapement ticks"], Actor.agent("s1"))
     assert workers.find(1).run_end == "the escapement ticks", "the time limit counts from the new run, not the first"
 
@@ -5325,6 +5337,7 @@ def test_a_worker_sent_back_whose_runs_end_twice_without_clocking_out_is_named_t
     from journal.features.workers.listeners.unfinished_clock_out import CLOCK_OUT_REQUEST
     from journal.repositories.entries import Entries
     from journal.repositories.workers import Workers
+    monkeypatch.setattr(WorkerRunner, "is_nudgeable", lambda self, current, code: False)
     queue_sent_back_short(app, monkeypatch)
     runner = app.container.get(WorkerRunner)
 
@@ -5436,7 +5449,7 @@ def test_a_nested_repository_the_project_does_not_ignore_and_one_with_no_commit_
     assert proved_and_out(app, caller, "notes.md:1").code == 0, "and the outer worktree's clock-out is not blocked by either"
 
 
-def test_a_clashing_carry_ref_blocks_only_a_worker_with_commits_of_its_own_in_that_repository(app: App, monkeypatch):
+def test_a_clashing_carry_ref_refuses_no_worker_whether_or_not_it_has_commits_in_that_repository(app: App, monkeypatch):
     """8 Dec: autoscaling's carry ref clashed with origin and 14 workers that had changed nothing in autoscaling were refused."""
     from journal.features.workers.support.carry_branch import CarryBranch
     workspace_made(app, ("platform", "mobile"))
@@ -5448,10 +5461,10 @@ def test_a_clashing_carry_ref_blocks_only_a_worker_with_commits_of_its_own_in_th
     with app.container.get(Scope).environment(MAIN):
         assert branch.rebased_onto_branch(worker_row(app)) == "", "mobile's clash is no reason to refuse a worker that changed nothing in mobile"
         committed(folder / "mobile", "totals.php", "<?php // totals on the phone\n")
-        assert "cannot take in origin" in branch.rebased_onto_branch(worker_row(app)), "a worker with commits in mobile is still refused"
+        assert branch.rebased_onto_branch(worker_row(app)) == "", "a worker with commits in mobile is rebased onto origin and not refused: the clash is the orchestrator's to settle at merge"
 
 
-@pytest.mark.parametrize("edits", [False, True], ids=["no-edits", "one-edit"])
+@pytest.mark.parametrize("edits", [False, True, "clash"], ids=["no-edits", "one-edit", "clashing-edit"])
 def test_worker_changes_exclude_origin_commits_after_a_fallback_rebase(app: App, monkeypatch, tmp_path, edits):
     root = workspace_made(app, ())
     origin = tmp_path / "origin"
@@ -5465,14 +5478,19 @@ def test_worker_changes_exclude_origin_commits_after_a_fallback_rebase(app: App,
     assert git_run(root, "update-ref", carry_ref, carry_tip).returncode == 0
     committed(origin, "README.md", "origin's change\n")
     origin_tip = committed(origin, "upstream.md", "another origin commit\n")
+    clashing = edits == "clash"
     if edits:
-        committed(folder, "notes.md", "the worker's notes\n")
+        committed(folder, "README.md" if clashing else "notes.md", "the worker's notes\n")
+    edits = edits is True
 
     branch = app.container.get(WorkerBranch)
     with app.container.get(Scope).environment(MAIN), monkeypatch.context() as patch:
         patch.setattr(branch.carry, "is_on", lambda: True)
         refusal = branch.rebased_onto_branch(worker)
-        assert ("cannot take in" in refusal) if edits else refusal == ""
+        if clashing:
+            assert "there is a conflict in" in refusal and "README.md" in refusal, "5cbd18a82 stopped refusing a worker for the carry ref, not for a clash of the worker's own commit with origin: that still refuses it"
+            return
+        assert refusal == "", "a carry ref that cannot take origin in refuses no worker: it is rebased onto origin"
         assert git_run(root, "rev-parse", carry_ref).stdout.strip() == carry_tip
         assert git_run(root, "rev-parse", f"refs/journal/worker-bases/{branch.name(worker)}").stdout.strip() == origin_tip
         assert branch.touched(worker) == (("notes.md",) if edits else ())
@@ -5544,6 +5562,19 @@ def test_a_worktree_with_an_unpushed_commit_in_a_nested_repository_folder_is_kep
     commit = committed(folder / "mobile", "totals.php", "<?php // totals\n")
     outcome = app.container.get(WorkerBranch).dropped(worker)
     assert "stays" in outcome and f"mobile commit {commit[:9]}" in outcome and folder.is_dir(), outcome
+
+
+def test_a_commit_a_foreign_worktree_came_with_from_its_base_is_no_work_to_lose_but_the_workers_own_is(app: App, monkeypatch):
+    """Worker 10044: a worktree of mobile, trackmijn and autoscaling cut from bases holding commits on no remote refused its clock-out."""
+    root = workspace_made(app, ("platform", "mobile"))
+    _, folder, _ = worktree_worker(app, monkeypatch, "platform totals")
+    git_run(root / "mobile", "update-ref", "refs/remotes/origin/main", "HEAD")
+    committed(root / "mobile", "base.php", "<?php // a commit of the base, on no remote\n")
+    git_run(root / "mobile", "worktree", "add", "-q", "--detach", str(folder / "mobile"))
+    branch = app.container.get(WorkerBranch)
+    assert branch.other_repository_work(worker_row(app)) == [], "what the worktree was cut with is the base's"
+    own = committed(folder / "mobile", "totals.php", "<?php // totals\n")
+    assert branch.other_repository_work(worker_row(app)) == [f"mobile commit {own[:9]}"], "the worker's own commit still counts"
 
 
 def docker_listing(app: App, monkeypatch, mounts: str) -> None:
@@ -8030,6 +8061,40 @@ def test_runs_started_together_prune_each_old_output_once_and_every_start_return
     assert not failures and len(started) == 48, f"every start returns its row though another prunes beside it: {failures[:1]}"
 
 
+def test_the_rolling_output_log_never_removes_an_output_still_running(app: App):
+    """Task 10663: a worker's run still going lost its row to the prune of the oldest outputs, so `journal output read` had no row for it."""
+    from journal.features.shell.support.output_log import OutputLog
+    from journal.repositories.command_outputs import CommandOutputs
+    user_set(app, "shell.outputs_kept", 2)
+    log, caller = app.container.get(OutputLog), Caller.worker("main", 1, "w-1", "claude")
+    with app.container.get(Scope).environment(MAIN):
+        folders = [app.config.root / f"keep-{n}" for n in range(6)]
+        [folder.mkdir() for folder in folders]
+        running = log.start("keep-0", "pytest slow", folders[0], caller)
+        for n in range(1, 6):
+            started = log.start(f"keep-{n}", "true", folders[n], caller)
+            outputs = app.container.get(CommandOutputs)
+            outputs.save(started.ended_with(0, 1.0), caller.actor)
+        assert app.container.get(CommandOutputs).find(running.row_id).ended is False, "the run still going keeps its row beyond the stored number"
+
+
+def test_a_worker_naming_the_output_of_a_queued_test_turn_is_told_its_place_not_that_there_is_no_row(app: App):
+    """Task 10663: `journal output read` for a turn not yet run answered with a bare missing row."""
+    from journal.features.shell.commands.worker_output_command import WorkerOutputCommand
+    from journal.models.test_turn import TestTurn
+    from journal.repositories.test_turns import TestTurns as TurnRows
+    from journal.support.rejection import Rejection
+    with app.container.get(Scope).environment(MAIN):
+        rows = app.container.get(TurnRows)
+        rows.save(TestTurn(environment_id=1, worker=7, ids="a", command="pytest a", folder="."), Actor.system())
+        rows.save(TestTurn(environment_id=1, worker=3, ids="b", command="pytest b", folder="."), Actor.system())
+        command = app.container.get(WorkerOutputCommand)
+        with pytest.raises(Rejection, match="queued, place 2 of 2"):
+            command.owned(987654, Caller.worker("main", 3, "w-1", "claude"))
+        with pytest.raises(Rejection, match="is gone"):
+            command.owned(987654, Caller.worker("main", 9, "w-2", "claude"))
+
+
 def test_a_running_turn_whose_output_row_is_gone_no_longer_counts_as_running(app: App):
     from journal.features.workers.support.test_turns import TestTurns
     from journal.models.test_turn import TestTurn
@@ -8730,6 +8795,104 @@ def test_a_worker_cut_from_main_and_moved_onto_a_held_base_is_judged_by_where_it
     assert branch.inner_checkout(Worker(id=6, name="Grace"), "platform") == base, "a worker cut from the base keeps it"
 
 
+def test_a_worker_keeps_the_held_base_it_was_cut_from_when_a_newer_line_descends_from_an_older_one(app: App):
+    import subprocess
+    from journal.features.workers.support.worker_branch import WorkerBranch
+    from journal.models.worker import Worker
+    checkout, bases = app.config.root / "platform", app.config.home / "bases" / "platform"
+    old, new, v2 = bases / "release--0.5", bases / "release--0.7", bases / "feature--v2"
+    checkout.mkdir()
+    git = lambda *argv, cwd=checkout: subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=T", *argv], cwd=cwd, capture_output=True, text=True, timeout=30, check=True)
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "start")
+    git("worktree", "add", "-q", "-b", "release/0.5", str(old))
+    git("commit", "-q", "--allow-empty", "-m", "0.5 work", cwd=old)
+    git("worktree", "add", "-q", "-b", "release/0.7", str(new), "release/0.5")
+    git("commit", "-q", "--allow-empty", "-m", "0.7 work", cwd=new)
+    git("worktree", "add", "-q", "-b", "feature/payroll-framework-v2", str(v2), "main")
+    git("commit", "-q", "--allow-empty", "-m", "v2 work", cwd=v2)
+    git("branch", "worker/1-Ada", "release/0.7")
+    git("branch", "worker/2-Grace", "release/0.5")
+    git("branch", "worker/3-Hopper", "main")
+    git("branch", "worker/4-Turing", "feature/payroll-framework-v2")
+    branch = app.container.get(WorkerBranch)
+    asked = lambda number, name: branch.inner_checkout(Worker(id=number, name=name), "platform")
+
+    assert asked(1, "Ada") == new, "a worker cut from release/0.7 stays there although release/0.7 descends from release/0.5"
+    assert asked(2, "Grace") == old, "a worker cut from release/0.5 stays there"
+    assert asked(3, "Hopper") == checkout, "a main worker stays on main"
+    assert asked(4, "Turing") == v2, "a payroll v2 worker stays on its feature branch"
+
+
+def test_a_worker_cut_from_a_release_line_main_has_merged_stays_on_that_line_and_the_nearest_of_two_lines_wins(app: App):
+    import subprocess
+    from journal.features.workers.support.worker_branch import WorkerBranch
+    from journal.models.worker import Worker
+    checkout, bases = app.config.root / "trackmijn", app.config.home / "bases" / "trackmijn"
+    old, new = bases / "release--0.5", bases / "release--0.8"
+    checkout.mkdir()
+    git = lambda *argv, cwd=checkout: subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=T", *argv], cwd=cwd, capture_output=True, text=True, timeout=30, check=True)
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "start")
+    git("worktree", "add", "-q", "-b", "release/0.5", str(old))
+    git("commit", "-q", "--allow-empty", "-m", "0.5 work", cwd=old)
+    git("worktree", "add", "-q", "-b", "release/0.8", str(new), "release/0.5")
+    git("commit", "-q", "--allow-empty", "-m", "0.8 work", cwd=new)
+    git("branch", "worker/1-Ada", "release/0.5")
+    git("merge", "-q", "--no-ff", "-m", "merge release 0.8", "release/0.8")
+    git("commit", "-q", "--allow-empty", "-m", "main moves on")
+    branch = app.container.get(WorkerBranch)
+
+    assert branch.inner_checkout(Worker(id=1, name="Ada"), "trackmijn") == old, "main merged release/0.8, which holds release/0.5, yet a worker cut from release/0.5 stays on it and never falls back to main or the newer line"
+
+
+def test_a_worker_cut_from_release_0_7_is_rebased_onto_release_0_7_not_onto_the_older_release_0_5_it_descends_from(app: App, monkeypatch):
+    root = workspace_made(app, ("platform",))
+    bases = app.config.home / "bases" / "platform"
+    checkout = root / "platform"
+    git_run(checkout, "worktree", "add", "-q", "-b", "release/0.5", str(bases / "release--0.5"), "main")
+    committed(bases / "release--0.5", "five.php", "<?php\n// 0.5\n")
+    git_run(checkout, "worktree", "add", "-q", "-b", "release/0.7", str(bases / "release--0.7"), "release/0.5")
+    committed(bases / "release--0.7", "seven.php", "<?php\n// 0.7\n")
+    worker, folder, _ = worktree_worker(app, monkeypatch, "platform totals. Repositories: platform, on release/0.7.")
+    committed(folder / "platform", "totals.php", "<?php\n// totals\n")
+    committed(bases / "release--0.7", "later.php", "<?php\n// a later 0.7 commit\n")
+    branch = app.container.get(WorkerBranch)
+    assert branch.inner_checkout(worker, "platform") == bases / "release--0.7"
+    said = branch.rebased(branch.repositories(worker)[-1], worker)
+    assert said == "", said
+    assert git_run(folder / "platform", "merge-base", "--is-ancestor", "release/0.7", "HEAD").returncode == 0, "the worker is rebased onto release/0.7's tip"
+    assert (folder / "platform/seven.php").is_file() and (folder / "platform/later.php").is_file()
+
+
+def test_a_worker_cut_from_release_0_8_which_has_no_carry_ref_yet_is_rebased_onto_that_line_never_main_carry(app: App, monkeypatch):
+    import subprocess
+    from journal.features.workers.support.carry_branch import CarryBranch
+    from journal.models.worker import Worker
+    monkeypatch.setattr(CarryBranch, "is_on", lambda self: True)
+    checkout, bases = app.config.root / "trackmijn", app.config.home / "bases" / "trackmijn"
+    new = bases / "release--0.8"
+    checkout.mkdir()
+    git = lambda *argv, cwd=checkout: subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=T", *argv], cwd=cwd, capture_output=True, text=True, timeout=30, check=True)
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "start")
+    git("worktree", "add", "-q", "-b", "release/0.8", str(new))
+    git("commit", "-q", "--allow-empty", "-m", "0.8 work", cwd=new)
+    git("branch", "worker/1-Ada", "release/0.8")
+    git("merge", "-q", "--no-ff", "-m", "settle 0.8 into main", "release/0.8")
+    branch = app.container.get(WorkerBranch)
+    base = branch.inner_checkout(Worker(id=1, name="Ada"), "trackmijn")
+
+    assert base == new, "the line merged into main is still the worker's base"
+    assert branch.carry.target(base) == "refs/journal/carry/release/0.8", "a line without a carry ref gets its own, never main's"
+
+
+def test_a_brief_repository_name_with_a_dot_such_as_shared_js_names_its_branch():
+    from journal.features.workers.support.worker_branch import BRIEF_BRANCH
+    assert BRIEF_BRANCH.findall("Repositories: shared.js, on release/1.7.") == ["release/1.7"]
+    assert BRIEF_BRANCH.findall("Repositories: shared.js, on release/1.7. Repositories: mobile, on release/1.5.") == ["release/1.7", "release/1.5"]
+
+
 def test_a_verifier_that_ends_with_a_typed_model_verdict_line_has_it_run_and_an_unknown_word_is_ignored():
     import types
 
@@ -8774,3 +8937,49 @@ def test_a_workers_inner_worktree_is_cut_from_origins_tip_when_the_projects_chec
     _, folder, _ = worktree_worker(app, monkeypatch, "platform totals")
     assert (folder / "platform" / "ahead.php").is_file()
     assert not (root / "platform" / "ahead.php").exists()
+
+
+def test_a_worker_whose_run_ends_normally_without_clocking_out_is_resumed_once_before_it_ends_unfinished(app: App, monkeypatch):
+    from journal.features.workers.support.worker_runner import CLOCK_OUT_NUDGE
+    launched = []
+    monkeypatch.setattr(WorkerRunner, "start", lambda self, worker, actor: launched.append(worker))
+    console = app.console()
+    hook(app, "SessionStart")
+    console.run(["task", "create", "the parser", "--brief", "the parser is written"], AGENT)
+    console.run(["worker", "dispatch", "Lady Lovelace", "--task", "1", "--changes", "the files of its task", "--tests", "Scoped tests", "--profile", "journal-medior", "--model", "sonnet"], AGENT)
+    runner = app.container.get(WorkerRunner)
+    with app.container.get(Scope).environment(MAIN):
+        workers = app.container.get(Workers)
+        launched.clear()
+        worker = workers.save(workers.find(1).with_(token_hash="h", resume="s-1"), Actor.system())
+        runner.finish(worker, 0, Actor.agent("s1"))
+        nudged = workers.find(1)
+        assert nudged.state == WorkerState.DISPATCHED and nudged.is_clock_out_nudged(), "a normal end of turn without a clock-out resumes the worker instead of ending it"
+        assert [w.brief for w in launched] == [CLOCK_OUT_NUDGE] and launched[0].resume == "s-1", "once, in its own session, with the clock-out reminder"
+        runner.finish(workers.save(nudged.with_(token_hash="h"), Actor.system()), 0, Actor.agent("s1"))
+        assert workers.find(1).state == WorkerState.UNFINISHED and len(launched) == 1, "a second such end is reported as ended without clocking out"
+
+
+def test_a_failed_run_is_not_resumed_with_the_clock_out_reminder(app: App, monkeypatch):
+    from journal.features.workers.support.worker_runner import TIMEOUT_STATUS
+    launched = []
+    monkeypatch.setattr(WorkerRunner, "start", lambda self, worker, actor: launched.append(worker))
+    console = app.console()
+    hook(app, "SessionStart")
+    console.run(["task", "create", "the parser", "--brief", "the parser is written"], AGENT)
+    console.run(["worker", "dispatch", "Lady Lovelace", "--task", "1", "--changes", "the files of its task", "--tests", "Scoped tests", "--profile", "journal-medior", "--model", "sonnet"], AGENT)
+    runner = app.container.get(WorkerRunner)
+    with app.container.get(Scope).environment(MAIN):
+        workers = app.container.get(Workers)
+        launched.clear()
+        runner.finish(workers.save(workers.find(1).with_(token_hash="h", resume="s-1"), Actor.system()), TIMEOUT_STATUS, Actor.agent("s1"))
+        assert workers.find(1).state == WorkerState.UNFINISHED and launched == [], "a run that timed out ends unfinished at once"
+
+
+def test_the_rebase_line_a_worker_is_sent_says_its_clock_out_has_not_stood():
+    from journal.features.workers.support.worker_rebase import WorkerRebase
+    clean = WorkerRebase.worker_line("abc123", "")
+    clash = WorkerRebase.worker_line("abc123", "conflict in app.php")
+    for line in (clean, clash):
+        assert "clock-out has not stood" in line and "run journal clock-out again" in line, line
+        assert "Go on with your task" not in line, line

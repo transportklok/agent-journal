@@ -188,7 +188,9 @@ def test_a_worker_with_no_changes_left_to_merge_is_taken_in_without_moving_the_c
         git(worktree, "commit", "-qam", "worker's patch")
 
     with scope.environment(1):
-        assert branch.pending(worker) == [repository]
+        # A worker with no commit of its own has nothing to take in: what it sits on is counted from the commit its branch was cut at
+        # (task 7035), so only a worker holding a patch of its own is pending.
+        assert branch.pending(worker) == ([repository] if delivered_patch else [])
         assert branch.merge_commit(worker) == ""
 
     assert git(worktree, "rev-parse", "HEAD") == upstream
@@ -405,3 +407,136 @@ def test_a_commit_of_another_branch_lies_off_the_checkouts_line(tmp_path, carry)
     git(workspace.checkout, "checkout", "-q", "main")
 
     assert not carry.holds(workspace.checkout, other)
+
+
+def test_a_carry_ref_a_worker_merge_moved_during_a_refresh_is_not_overwritten(tmp_path, carry, monkeypatch):
+    """The refresh read the carry ref, a worker's merge moved it, and the fast-forward to origin then dropped the merge."""
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    workspace.origin_committed("on origin\n")
+    moved: list[str] = []
+    calls = [0]
+    real = CarryBranch.rev
+
+    def rev_then_a_merge(self, checkout, ref):
+        found = real(self, checkout, ref)
+        calls[0] += 1
+        if calls[0] == 2:
+            moved.append(workspace.carried(self, "a worker's merge\n"))
+        return found
+
+    monkeypatch.setattr(CarryBranch, "rev", rev_then_a_merge)
+
+    carry.refreshed(workspace.checkout)
+
+    assert moved and is_ancestor(workspace.checkout, moved[0], carry.ref(workspace.checkout)), "the worker's merge is still on the carry ref"
+
+
+def test_moving_the_carry_ref_from_a_stale_read_is_refused_and_leaves_it_where_it_is(tmp_path, carry):
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    stale = carry.rev(workspace.checkout, carry.ref(workspace.checkout))
+    tip = workspace.carried(carry, "moved\n")
+
+    refused = carry.moved(workspace.checkout, carry.ref(workspace.checkout), stale, "late", old=stale)
+
+    assert refused.returncode != 0
+    assert git(workspace.checkout, "rev-parse", carry.ref(workspace.checkout)) == tip
+
+
+def test_a_rebase_onto_origin_the_worker_fixed_goes_on_while_the_carry_ref_cannot_take_origin_in(tmp_path, carry, scope, monkeypatch):
+    """18 Dec: with the carry ref refused, workers rebased onto origin, fixed the clash, and each clock-out aborted that rebase as
+    one onto another branch and started it again, so the same clash came back 37 times."""
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    start = git(workspace.checkout, "rev-parse", "main")
+    workspace.carried(carry, "only on the carry ref\n")
+    upstream = workspace.origin_committed("only on origin\n")
+    worker = Worker(id=1, name="Fixer", worktree=True)
+    app = App(Config(workspace.checkout, port=0))
+    app.container.instance(SettingRows, carry.settings)
+    branch = app.container.get(WorkerBranch)
+    worktree = tmp_path / "worker"
+    repository = WorkerRepository(workspace.checkout, worktree, Path("."))
+    monkeypatch.setattr(branch, "repositories", lambda worker: [repository])
+    monkeypatch.setattr(branch, "folder", lambda worker: worktree)
+    git(workspace.checkout, "worktree", "add", "-qb", branch.name(worker), str(worktree), start)
+    (worktree / "README.md").write_text("the worker's text\n")
+    git(worktree, "commit", "-qam", "worker's change")
+
+    with scope.environment(1):
+        assert "conflict in README.md" in branch.rebased_onto_branch(worker), "the worker's change clashes with origin's"
+        (worktree / "README.md").write_text("only on origin\nthe worker's text\n")
+        branch.rebased_onto_branch(worker)
+
+    assert not branch.is_rebasing(worktree), "the fixed rebase went on to its end"
+    assert git(worktree, "rev-parse", "HEAD^") == upstream and (worktree / "README.md").read_text() == "only on origin\nthe worker's text\n", "the worker's fix stands on origin's tip"
+
+
+def test_a_diverged_carry_ref_gives_a_worker_with_an_unrelated_commit_no_clash_and_rebases_it_onto_origin(tmp_path, carry, scope, monkeypatch):
+    """18 Dec: a carry ref holding a commit origin lacks and clashing with origin sent every clock-out back, though the worker's own work clashed with nothing."""
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    start = git(workspace.checkout, "rev-parse", "main")
+    workspace.carried(carry, "only on the carry ref\n")
+    upstream = workspace.origin_committed("only on origin\n")
+    worker = Worker(id=1, name="Bystander", worktree=True)
+    app = App(Config(workspace.checkout, port=0))
+    app.container.instance(SettingRows, carry.settings)
+    branch = app.container.get(WorkerBranch)
+    worktree = tmp_path / "worker"
+    repository = WorkerRepository(workspace.checkout, worktree, Path("."))
+    monkeypatch.setattr(branch, "repositories", lambda worker: [repository])
+    monkeypatch.setattr(branch, "folder", lambda worker: worktree)
+    git(workspace.checkout, "worktree", "add", "-qb", branch.name(worker), str(worktree), start)
+    (worktree / "other.txt").write_text("unrelated\n")
+    git(worktree, "add", "other.txt")
+    git(worktree, "commit", "-qm", "worker's unrelated change")
+
+    with scope.environment(1):
+        assert branch.rebased_onto_branch(worker) == "", "a diverged carry ref is no refusal of the worker's"
+
+    assert git(worktree, "rev-parse", "HEAD^") == upstream, "the worker stands on origin's tip"
+
+
+def test_a_worker_that_merged_the_project_branch_into_an_old_branch_replays_only_its_own_commits(tmp_path, carry, scope, monkeypatch):
+    """18 Dec: a worker merged main into an old pull request's branch; the rebase ran from the parent of its oldest own commit, so every
+    commit the merge brought along was replayed too, 1560 of them, each clash sent back to the worker."""
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    start = git(workspace.checkout, "rev-parse", "main")
+    worker = Worker(id=1, name="Joiner", worktree=True)
+    app = App(Config(workspace.checkout, port=0))
+    app.container.instance(SettingRows, carry.settings)
+    branch = app.container.get(WorkerBranch)
+    worktree = tmp_path / "worker"
+    repository = WorkerRepository(workspace.checkout, worktree, Path("."))
+    monkeypatch.setattr(branch, "repositories", lambda worker: [repository])
+    monkeypatch.setattr(branch, "folder", lambda worker: worktree)
+    git(workspace.checkout, "worktree", "add", "-qb", branch.name(worker), str(worktree), start)
+    (worktree / "own.txt").write_text("the worker's own change\n")
+    git(worktree, "add", "own.txt")
+    git(worktree, "commit", "-qm", "worker's own change")
+    for text in ("one\n", "two\n", "three\n"):
+        workspace.origin_committed(text)
+    git(worktree, "fetch", "-q", "origin")
+    git(worktree, "merge", "-q", "--no-edit", "origin/main")
+    workspace.origin_committed("four\n")
+
+    with scope.environment(1):
+        assert branch.rebased_onto_branch(worker) == "", "the commits the merge brought along are on the project's branch already and are not replayed"
+
+    assert (worktree / "README.md").read_text() == "four\n" and (worktree / "own.txt").is_file(), "the worker's own change stands on the project's tip"
+
+
+def test_a_new_worktree_folder_holds_only_plain_characters_and_an_existing_one_keeps_its_name(tmp_path, carry):
+    """18 Dec: Next.js wrote the worktree's path unescaped into its generated code, so the apostrophe of Mr. Caslon's failed every website build."""
+    app = App(Config(tmp_path, port=0))
+    app.container.instance(SettingRows, carry.settings)
+    branch = app.container.get(WorkerBranch)
+    fresh, kept = Worker(id=1, name="Mr. Caslon's second setter, weigher", worktree=True), Worker(id=2, name="Mrs. Hopper's signwriter", worktree=True)
+    old = branch.config.home / "worktrees" / "2-Mrs.-Hopper's-signwriter"
+    old.mkdir(parents=True)
+
+    assert branch.folder(fresh).name == "1-Mr.-Caslon-s-second-setter-weigher", "a new folder has no apostrophe, comma or space"
+    assert branch.folder(kept) == old, "a worker already in its folder keeps it"

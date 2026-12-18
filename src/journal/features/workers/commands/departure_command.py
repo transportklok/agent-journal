@@ -116,7 +116,7 @@ class DepartureCommand(Command):
         if lying:
             raise Rejection(UNTRACKED_REFUSAL.format(files=", ".join(lying), checkout=self.branch.config.root))
         if self.branch.worktree_heads(worker) != start_heads:
-            print(f"the journal committed your work and rebased it onto the project's branch, at {self.branch.project_heads(worker)}")
+            print(f"the journal committed your work and rebased it onto the project's branch, at {self.branch.project_heads(worker)}; your clock-out has not stood yet, it goes on and stands only when a line says you clocked out; if a refusal follows, fix what it names and run journal clock-out again")
         if worker.rebase_due:
             self.workers.save(self.workers.find(worker.id).rebased(f"its worktree rebased onto the project's branch at its clock-out, at {self.branch.project_heads(worker)}", self.time_source.moment().timestamp()), caller.actor)
         left = self.stacks.running(self.branch.place(worker)) if worker.worktree else []

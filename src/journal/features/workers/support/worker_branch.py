@@ -16,7 +16,7 @@ from journal.support.listener_queue import ListenerQueue
 from journal.support.inner_repositories import InnerRepositories
 from journal.support.timed_git import TimedGit
 from journal.support.rejection import Rejection
-from journal.support.worktree_refs import BASES_REF, TIPS_REF
+from journal.support.worktree_refs import BASES_REF, SAVED_REF, TIPS_REF
 from journal.support.worktree import Worktree
 from journal.support.worktree_failure import WorktreeFailure
 from journal.repositories.environments import Environments
@@ -25,6 +25,7 @@ from journal.sync.team_account import TeamAccount
 from journal.features.workers.workers_options import WorkersOptions
 
 GIT_TIMEOUT_SECONDS = 30
+PLAIN_FOLDER = re.compile(r"[^A-Za-z0-9._]+")
 CHECKOUT_TIMEOUT_SECONDS = 600
 
 BUILD_SECONDS = 600
@@ -38,7 +39,7 @@ REBUILD_SUBJECT = "Build the built files again on the project's branch"
 # after "base:" / "base branch:", or as the branch its PRs go into ("PRs into release/0.7"), gives each inner repository holding
 # that branch a checkout of it, which the worker's branch is cut from and its commits are merged into; a branch a brief only
 # tells about ("merged on release/0.5") is none
-BRIEF_BRANCH = re.compile(r"(?:\brepositories:[^.\n]*?\bon|\bbase(?:\s+branch)?:|\b(?:PRs?|pull\s+requests?)\s+into)\s+`?((?:feature|fix|hotfix|bugfix|release|stage|chore)/[\w.\-/]*[\w-])`?", re.IGNORECASE)
+BRIEF_BRANCH = re.compile(r"(?:\brepositories:(?:[^.\n]|\.(?=\w))*?\bon|\bbase(?:\s+branch)?:|\b(?:PRs?|pull\s+requests?)\s+into)\s+`?((?:feature|fix|hotfix|bugfix|release|stage|chore)/[\w.\-/]*[\w-])`?", re.IGNORECASE)
 # where one sentence of a brief or a plan's brief ends
 SENTENCE_END = re.compile(r"(?<=\.)\s+|\n+")
 BASES = "bases"
@@ -62,7 +63,9 @@ class WorkerBranch:
         return f"worker/{worker.id}-{worker.name}".replace(" ", "-")
 
     def folder(self, worker: Worker) -> Path:
-        return self.config.home / "worktrees" / f"{worker.id}-{worker.name}".replace(" ", "-")
+        """The worker's worktree: plain characters only, since tools such as Next.js write the path unescaped into code; a folder made under the older name keeps it."""
+        older = self.config.home / "worktrees" / f"{worker.id}-{worker.name}".replace(" ", "-")
+        return older if older.exists() else self.config.home / "worktrees" / PLAIN_FOLDER.sub("-", f"{worker.id}-{worker.name}").strip("-")
 
     def place(self, worker: Worker) -> Path:
         return self.folder(worker) if worker.worktree else self.checkout(worker)
@@ -107,7 +110,8 @@ class WorkerBranch:
             held = sorted(path for path in bases.iterdir() if (path / ".git").exists()) if bases.is_dir() else []
             tip = self.git("rev-parse", own, cwd=checkout).stdout.strip()
             tips = (self.created_from(checkout, own) or tip, *(moved for moved in self.worktree_tips(self.folder(worker) / name) if moved != tip))
-            return next((base for base in held if any(self.is_cut_from(tip, base, checkout) for tip in tips)), checkout)
+            cut = [(distance, index, base) for index, base in enumerate(held) for tip in tips if (distance := self.cut_distance(tip, base, checkout)) is not None]
+            return min(cut)[2] if cut else checkout
         for branch in self.brief_branches(worker.brief or "", name):
             base = self.base_checkout(checkout, name, branch)
             if base is not None:
@@ -188,9 +192,19 @@ class WorkerBranch:
         return (head,) if head else ()
 
     def is_cut_from(self, own: str, base: Path, checkout: Path) -> bool:
-        """Whether the worker's branch was cut from the base checkout's branch: where the two meet lies beyond the project's line. A worker cut from the project's checkout before its brief named a branch meets the base inside it, so it keeps merging there and never pours the project's branch into the base. The line is the carry ref and origin's branch as well as the checkout's HEAD, since a checkout's HEAD may lag behind both."""
+        """Whether the worker's branch was cut from the base checkout's branch: where the two meet lies beyond the project's line. A worker cut from the project's checkout before its brief named a branch meets the base inside it, so it keeps merging there and never pours the project's branch into the base. The line is the carry ref and origin's branch as well as the checkout's HEAD, since a checkout's HEAD may lag behind both. A base the project's line has merged since still holds a worker whose branch stands at the point it was cut."""
         fork = self.git("merge-base", own, "HEAD", cwd=base).stdout.strip()
-        return bool(fork) and not self.carry.holds(checkout, fork)
+        if not fork:
+            return False
+        merged = self.carry.holds(checkout, self.git("rev-parse", "HEAD", cwd=base).stdout.strip())
+        return not self.carry.holds(checkout, fork) or (merged and fork == self.git("rev-parse", own, cwd=base).stdout.strip())
+
+    def cut_distance(self, own: str, base: Path, checkout: Path) -> tuple[int, int] | None:
+        """How many commits the worker's tip lies beyond the base it was cut from, then how many the base has moved past that point, none when it was not cut from that base: of several held bases a tip descends from, the nearest is the one it was cut from, since a newer release line descends from the older."""
+        if not self.is_cut_from(own, base, checkout):
+            return None
+        fork = self.git("merge-base", own, "HEAD", cwd=base).stdout.strip()
+        return tuple(int(self.git("rev-list", "--count", span, cwd=base).stdout.strip() or 0) for span in (f"{fork}..{own}", f"{fork}..HEAD"))
 
     def base_checkout(self, checkout: Path, name: str, branch: str) -> Path | None:
         path = self.config.home / BASES / name / branch.replace("/", "--")
@@ -198,9 +212,10 @@ class WorkerBranch:
             return path
         if (checkout, branch) in self.missing_bases or not (checkout / ".git").exists():
             return None
+        self.worktree_list_pruned(checkout)
         held = self.git("worktree", "list", "--porcelain", cwd=checkout).stdout.split("\n\n")
         out = next((Path(entry.splitlines()[0].removeprefix("worktree ")) for entry in held if f"branch refs/heads/{branch}" in entry.splitlines()), None)
-        if out is not None:
+        if out is not None and out.is_dir():
             return out
         if self.git("rev-parse", "--verify", "-q", f"refs/heads/{branch}", cwd=checkout).returncode == 0:
             argv: tuple[str, ...] = (str(path), branch)
@@ -222,6 +237,18 @@ class WorkerBranch:
             self.missing_bases.add((checkout, branch))
             return None
         return path
+
+    def kept_ref(self, checkout: Path, worker: Worker, root: str) -> str:
+        """The ref under root that holds the worker's kept work in the checkout, empty when none does."""
+        ref = f"{root}/{self.folder(worker).name}"
+        return ref if self.git("rev-parse", "--verify", "-q", f"{ref}^{{commit}}", cwd=checkout).returncode == 0 else ""
+
+    def saved_restored(self, path: Path, worker: Worker) -> bool:
+        """Puts the worker's saved uncommitted files back as plain edits in its restored worktree at path, when they were saved on top of the commit it stands on."""
+        ref = self.kept_ref(path, worker, SAVED_REF)
+        if not ref or self.git("rev-parse", f"{ref}^", cwd=path).stdout.strip() != self.git("rev-parse", "HEAD", cwd=path).stdout.strip():
+            return False
+        return self.git("read-tree", "--reset", "-u", ref, cwd=path).returncode == 0 and self.git("reset", "-q", cwd=path).returncode == 0
 
     def brief_folders(self, brief: str) -> tuple[str, ...]:
         """The inner repositories the brief names, those whose line is paired with a base it names, and those the project's skill links point into, so a worker's skills never dangle."""
@@ -310,25 +337,33 @@ class WorkerBranch:
         if not folder.is_dir():
             return []
         own = {str(repository.folder) for repository in self.repositories(worker)}
-        return [entry for name in self.inner_folders() if name not in own and (folder / name).exists() for entry in self.unsaved(folder / name, name)]
+        return [entry for name in self.inner_folders() if name not in own and (folder / name).exists() for entry in self.unsaved(folder / name, name, self.base_tips(worker, name))]
 
-    def unsaved(self, folder: Path, name: str) -> list[str]:
-        """The uncommitted and untracked files of the repository at the folder and its commits on no remote branch; the folder itself when git cannot read it as a repository; nothing for an empty folder, an uninitialised submodule."""
+    def base_tips(self, worker: Worker, name: str) -> tuple[str, ...]:
+        """The tips of the base checkout a worktree of repository name is cut from, its HEAD and its carry ref: the commits they hold came with the base, so they are not the worker's."""
+        checkout = self.inner_checkout(worker, name)
+        refs = ("HEAD", self.carry.ref(checkout)) if self.carry.is_on() else ("HEAD",)
+        tips = (self.git("rev-parse", "-q", "--verify", f"{ref}^{{commit}}", cwd=checkout).stdout.strip() for ref in refs)
+        return tuple(tip for tip in tips if tip)
+
+    def unsaved(self, folder: Path, name: str, held: tuple[str, ...] = ()) -> list[str]:
+        """The uncommitted and untracked files of the repository at the folder and its commits on no remote branch and in none of the held tips; the folder itself when git cannot read it as a repository; nothing for an empty folder, an uninitialised submodule."""
         if folder.is_dir() and not (folder / ".git").exists() and not any(folder.iterdir()):
             return []
         if not (folder / ".git").exists() or self.git("rev-parse", "--verify", "-q", "HEAD", cwd=folder).returncode != 0:
             return [f"{name}/"]
-        return [f"{name}/{file}" for file in self.status_files(folder)] + [f"{name} commit {commit[:9]}" for commit in self.unpushed(folder)]
+        return [f"{name}/{file}" for file in self.status_files(folder)] + [f"{name} commit {commit[:9]}" for commit in self.unpushed(folder, held)]
 
-    def unpushed(self, folder: Path) -> list[str]:
-        """The commits of the folder's HEAD that no remote branch holds, nor a remote commit made since that carries the same patch."""
-        log = self.git("log", "--no-merges", "--format=%ct", "HEAD", "--not", "--remotes", cwd=folder)
+    def unpushed(self, folder: Path, held: tuple[str, ...] = ()) -> list[str]:
+        """The commits of the folder's HEAD that no remote branch holds, nor a remote commit made since that carries the same patch, nor a held tip."""
+        held = tuple(tip for tip in held if self.git("cat-file", "-e", f"{tip}^{{commit}}", cwd=folder).returncode == 0)
+        log = self.git("log", "--no-merges", "--format=%ct", "HEAD", "--not", "--remotes", *held, cwd=folder)
         if log.returncode:
             raise Rejection(f"git cannot read commits in {folder}: {log.stderr.strip()}")
         dates = [int(date) for date in log.stdout.split()]
         if not dates:
             return []
-        own = self.patch_ids(folder, "HEAD", "--not", "--remotes")
+        own = self.patch_ids(folder, "HEAD", "--not", "--remotes", *held)
         pushed = self.patch_ids(folder, f"--since={min(dates)}", "--remotes", "--not", "HEAD")
         return [commit for patch, commit in own.items() if patch not in pushed]
 
@@ -534,6 +569,7 @@ class WorkerBranch:
         autostash_clash = self.autostash_conflicts(repository) if repository.is_present and self.conflicts(repository.worktree) else ""
         if autostash_clash:
             return autostash_clash
+        # a carry ref that cannot take origin in is the orchestrator's to settle at merge, never a clash of the worker's own: the worker is rebased onto origin and its clock-out stands
         refused = self.carry.refreshed(repository.checkout)
         onto = self.carry.origin(repository.checkout) if refused else self.into(repository)
         head = self.git("rev-parse", onto, cwd=repository.checkout).stdout.strip()
@@ -547,7 +583,7 @@ class WorkerBranch:
         if clashing:
             return clashing
         self.base_recorded(repository, head)
-        return refused if refused and self.tip(repository, worker) != head else ""
+        return ""
 
     def base_recorded(self, repository: WorkerRepository, head: str) -> None:
         """Record head as the base the worker's branch now stands on."""
@@ -562,7 +598,13 @@ class WorkerBranch:
         branch = self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=repository.worktree).stdout.strip()
         base = self.recorded_base(repository, branch)
         own = self.git("rev-list", "HEAD", "--not", head, *base, f"--exclude={branch}", "--branches", f"--exclude=*/{branch}", "--remotes", cwd=repository.worktree).stdout.split()
-        return ("--onto", head, f"{own[-1]}^") if own else ("--onto", head, "HEAD")
+        if not own:
+            return ("--onto", head, "HEAD")
+        return ("--onto", head, head if self.reaches_past(repository, f"{own[-1]}^", len(own)) else f"{own[-1]}^")
+
+    def reaches_past(self, repository: WorkerRepository, upstream: str, own: int) -> bool:
+        """Whether the range from upstream holds more than the worker's own commits: a merge it made brought another line's commits along, which a rebase from upstream would replay one by one."""
+        return int(self.git("rev-list", "--count", f"{upstream}..HEAD", cwd=repository.worktree).stdout.strip() or 0) > own
 
     def recorded_base(self, repository: WorkerRepository, branch: str) -> tuple[str, ...]:
         """The head the worker last rebased onto, or the commit its branch was cut from."""
@@ -621,8 +663,11 @@ class WorkerBranch:
         onto = repository.worktree / self.git("rev-parse", "--git-path", "rebase-merge/onto", cwd=repository.worktree).stdout.strip()
         if not onto.is_file():
             return True
-        head = self.git("rev-parse", self.into(repository), cwd=repository.checkout).stdout.strip()
-        return self.git("merge-base", "--is-ancestor", onto.read_text().strip(), head, cwd=repository.checkout).returncode == 0
+        return any(self.git("merge-base", "--is-ancestor", onto.read_text().strip(), target, cwd=repository.checkout).returncode == 0 for target in self.rebase_targets(repository))
+
+    def rebase_targets(self, repository: WorkerRepository) -> tuple[str, ...]:
+        """The branch the worker merges into and, with carry merges on, origin's copy of it, which a worker rebases onto while the carry ref cannot take origin in."""
+        return (self.into(repository), self.carry.origin(repository.checkout)) if self.carry.is_on() else (self.into(repository),)
 
     def has_stopped_rebase(self, repository: WorkerRepository) -> bool:
         return repository.is_present and self.is_rebasing(repository.worktree)
@@ -739,7 +784,8 @@ class WorkerBranch:
         repositories = self.repositories(worker)
         for repository in repositories:
             tip = self.tip(repository, worker)
-            if self.is_commit(repository, tip):
+            kept = self.kept_ref(repository.checkout, worker, TIPS_REF)
+            if self.is_commit(repository, tip) and (not kept or self.git("merge-base", "--is-ancestor", kept, tip, cwd=repository.checkout).returncode == 0):
                 self.git("update-ref", f"{TIPS_REF}/{folder.name}", tip, cwd=repository.checkout)
         self.removed(folder, self.name(worker), [repository.checkout for repository in repositories])
         return f"its worktree and branch are removed; its last commit is kept as {TIPS_REF}/{folder.name}"
