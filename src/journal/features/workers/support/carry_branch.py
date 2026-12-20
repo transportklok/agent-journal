@@ -176,9 +176,34 @@ class CarryBranch:
         """Move the carry ref forward to a worker's rebased tip, or say why it could not."""
         ref = self.ref(checkout)
         if not self.is_ancestor(checkout, ref, tip):
-            return f"{ref}, which moved under its branch"
+            return self.moved_under(checkout, ref)
         moved = self.moved(checkout, ref, tip, f"worker merge {tip[:9]}", old=self.rev(checkout, ref))
         return "" if moved.returncode == 0 else (moved.stderr.strip().splitlines() or [f"git refused to move {ref}"])[-1]
+
+    def carry_only(self, checkout: Path) -> list[str]:
+        """Each commit of the carry ref whose patch origin's branch lacks, as its sha, subject and files, marked when settled; nothing moves."""
+        remote = self.fetched(checkout) or self.origin(checkout)
+        ref = self.ref(checkout)
+        if not self.is_commit(checkout, ref) or not self.is_commit(checkout, remote):
+            return []
+        settled = self.settled_commits(checkout)
+        lines = []
+        for line in self.git("cherry", "-v", remote, ref, cwd=checkout).stdout.splitlines():
+            if not line.startswith("+ "):
+                continue
+            sha, subject = line[2:].split(" ", 1)
+            files = self.git("show", "--no-renames", "--name-only", "--format=", sha, cwd=checkout).stdout.split()
+            lines.append(f"{sha} {subject}{' [settled]' if sha in settled else ''}\n    {', '.join(files)}")
+        return lines
+
+    def moved_under(self, checkout: Path, ref: str) -> str:
+        """Why a worker's tip does not hold the carry ref: it holds commits origin lacks and cannot take origin in, so every worker is rebased onto origin; the commits are named for journal carry settle, or the ref simply moved."""
+        remote = self.origin(checkout)
+        apart = self.is_commit(checkout, remote) and not self.is_ancestor(checkout, ref, remote) and not self.is_ancestor(checkout, remote, ref)
+        stuck = self.unshipped(checkout, ref, remote) if apart else []
+        if not stuck:
+            return f"{ref}, which moved under its branch"
+        return f"{ref}, which cannot take in {remote} and holds commits origin lacks: {'; '.join(stuck)}; settle each that origin holds in another form with journal carry settle"
 
     def moved(self, checkout: Path, ref: str, to: str, reason: str, old: str = "") -> subprocess.CompletedProcess:
         """Move ref to a commit; given the commit the caller read it at, git refuses when another process moved it since, so no merge is lost."""
