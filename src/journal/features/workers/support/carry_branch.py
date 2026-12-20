@@ -176,9 +176,18 @@ class CarryBranch:
         """Move the carry ref forward to a worker's rebased tip, or say why it could not."""
         ref = self.ref(checkout)
         if not self.is_ancestor(checkout, ref, tip):
-            return f"{ref}, which moved under its branch"
+            return self.moved_under(checkout, ref)
         moved = self.moved(checkout, ref, tip, f"worker merge {tip[:9]}", old=self.rev(checkout, ref))
         return "" if moved.returncode == 0 else (moved.stderr.strip().splitlines() or [f"git refused to move {ref}"])[-1]
+
+    def moved_under(self, checkout: Path, ref: str) -> str:
+        """Why a worker's tip does not hold the carry ref: it holds commits origin lacks and cannot take origin in, so every worker is rebased onto origin; the commits are named for journal carry settle, or the ref simply moved."""
+        remote = self.origin(checkout)
+        apart = self.is_commit(checkout, remote) and not self.is_ancestor(checkout, ref, remote) and not self.is_ancestor(checkout, remote, ref)
+        stuck = self.unshipped(checkout, ref, remote) if apart else []
+        if not stuck:
+            return f"{ref}, which moved under its branch"
+        return f"{ref}, which cannot take in {remote} and holds commits origin lacks: {'; '.join(stuck)}; settle each that origin holds in another form with journal carry settle"
 
     def moved(self, checkout: Path, ref: str, to: str, reason: str, old: str = "") -> subprocess.CompletedProcess:
         """Move ref to a commit; given the commit the caller read it at, git refuses when another process moved it since, so no merge is lost."""

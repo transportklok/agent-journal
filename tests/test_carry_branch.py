@@ -540,3 +540,19 @@ def test_a_new_worktree_folder_holds_only_plain_characters_and_an_existing_one_k
 
     assert branch.folder(fresh).name == "1-Mr.-Caslon-s-second-setter-weigher", "a new folder has no apostrophe, comma or space"
     assert branch.folder(kept) == old, "a worker already in its folder keeps it"
+
+
+def test_a_carry_ref_apart_from_origin_names_the_commits_that_keep_every_merge_from_standing(tmp_path, carry):
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    held = workspace.carried(carry, "carried\n")
+    workspace.origin_committed("origin\n")
+    (workspace.checkout / ".workspaces" / "review" / "11111").mkdir(parents=True)
+    (workspace.checkout / ".workspaces" / "review" / "11111" / "page.html").write_text("untracked\n")
+    carry.refreshed(workspace.checkout)
+    onto_origin = git(workspace.checkout, "rev-parse", "origin/main")
+
+    refused = carry.taken_in(workspace.checkout, onto_origin)
+
+    assert held[:7] in refused and "journal carry settle" in refused, "the refusal names the carry-only commits instead of only saying the ref moved"
+    assert "moved under its branch" not in refused
