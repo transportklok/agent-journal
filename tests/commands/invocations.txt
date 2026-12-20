@@ -258,6 +258,7 @@ agent skill list
 agent skill write --help
 agent nudge list
 agent carry settle --help
+agent carry list --help
 agent worker list
 agent worker open
 agent worker peers --help
