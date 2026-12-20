@@ -1,4 +1,4 @@
-from dataclasses import asdict
+from dataclasses import asdict, fields, replace
 
 from journal.features.workers.support.band_rules import BandRules
 from journal.features.workers.support.load_item import LoadItem
@@ -46,7 +46,14 @@ class LoadMeter:
         items, dispatches = self.items.read(time - (work_series.window_minutes + HALF_LIVES * work_series.half_life_minutes) * 60)
         work_queue, message_queue = self.queues(items, dispatches, time)
         self.entries.save(Entry(environment_id=agent.environment_id, entry_type=WORKLOAD_INPUTS, actor=Actor.agent(agent.session), data={"time": time, "dispatches": dispatches, "items": [asdict(item) for item in items[-LARGEST_ITEM_COUNT:]]}), Actor.system())
-        self.agents.rewritten(agent, Actor.system(), lambda current: self.measured(current, work_queue, message_queue, items, time))
+        base = self.agents.find(agent.row_id)
+        measured = self.measured(base, work_queue, message_queue, items, time)
+        self.agents.rewritten(agent, Actor.system(), lambda current: self.carried(current, base, measured))
+
+    def carried(self, current: Agent, base: Agent, measured: Agent) -> Agent:
+        """The measured changes laid on the row as it is now, so the measuring itself runs outside the write lock."""
+        changed = {f.name: getattr(measured, f.name) for f in fields(measured) if f.metadata.get("column", True) and getattr(measured, f.name) != getattr(base, f.name)}
+        return replace(current, **changed).with_events(measured.events)
 
     def measured(self, agent: Agent, work_queue: AgentLoad, message_queue: AgentLoad, items: list[LoadItem], time: float) -> Agent:
         mode = str(self.settings.option(WorkersOptions.MODE))

@@ -173,6 +173,23 @@ def test_a_transaction_holding_the_write_lock_over_a_second_is_logged_with_its_c
     connection.close()
 
 
+def test_a_transaction_that_waited_over_a_second_for_the_write_lock_names_who_held_it(tmp_path, monkeypatch):
+    from journal.support.slow_transactions import SlowTransactions
+    import journal.support.slow_transactions as slow_transactions
+    slow = SlowTransactions(tmp_path / "runtime")
+    monkeypatch.setattr(slow_transactions, "SLOW_SECONDS", 1.0)
+    slow.holding()
+    assert "test_a_transaction_that_waited" in slow.holder
+    blocked_by = slow.holder
+    slow.released()
+    assert slow.holder == ""
+    slow.held(0.05, 0.05, blocked_by)
+    assert not (tmp_path / "runtime" / "slow-transactions.log").exists(), "a quick wait and hold writes nothing"
+    slow.held(1.5, 0.01, blocked_by)
+    written = (tmp_path / "runtime" / "slow-transactions.log").read_text().splitlines()
+    assert len(written) == 1 and "waited=1500ms" in written[0] and f"blocked_by={blocked_by}" in written[0], written
+
+
 def test_a_check_starts_its_process_outside_the_write_lock(app, monkeypatch):
     from journal.db.connection import Connection
     from journal.features.checks.support.check_runner import CheckRunner
@@ -274,3 +291,15 @@ def test_a_connection_error_and_a_slow_accept_leave_a_line(tmp_path, capsys):
     timings.connection_error(("127.0.0.1", 5000), ConnectionResetError("reset"))
     lines = capsys.readouterr().err.splitlines()
     assert "SLOW_ACCEPT wait=500ms" in lines[0] and "CONNECTION_ERROR client=('127.0.0.1', 5000) fault=ConnectionResetError: reset" in lines[1], lines
+
+
+def test_the_load_measure_lays_only_its_changes_on_the_row_as_it_is_now():
+    from dataclasses import replace
+    from journal.features.workers.support.load_meter import LoadMeter
+    from journal.models.agent import Agent
+    base = Agent(environment_id=1, session="s1", provider="claude", thinking_at=1.0)
+    measured = replace(base, state="busy", band_changed_at=5.0)
+    current = replace(base, thinking_at=9.0)
+    carried = LoadMeter.carried(object.__new__(LoadMeter), current, base, measured)
+    assert carried.state == "busy" and carried.band_changed_at == 5.0, "what the measuring changed is carried"
+    assert carried.thinking_at == 9.0, "what changed meanwhile in the row is kept"

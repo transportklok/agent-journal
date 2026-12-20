@@ -18,12 +18,21 @@ class SlowTransactions:
     def __init__(self, runtime: Path) -> None:
         self.file = runtime / SLOW_FILE
         self.lock = threading.Lock()
+        self.holder = ""
 
-    def held(self, waited: float, seconds: float) -> None:
-        if seconds <= SLOW_SECONDS:
+    def holding(self) -> None:
+        self.holder = f"{threading.current_thread().name} {self.caller()}"
+
+    def released(self) -> None:
+        self.holder = ""
+
+    def held(self, waited: float, seconds: float, blocked_by: str = "") -> None:
+        if seconds <= SLOW_SECONDS and waited <= SLOW_SECONDS:
             return
         stamp = datetime.fromtimestamp(time.time(), timezone.utc).isoformat(timespec="milliseconds")
         line = f"{stamp} SLOW transaction held={round(seconds * 1000)}ms waited={round(waited * 1000)}ms thread={threading.current_thread().name} caller={self.caller()}"
+        if waited > SLOW_SECONDS and blocked_by:
+            line += f" blocked_by={blocked_by}"
         sys.stderr.write(line + "\n")
         sys.stderr.flush()
         self.file.parent.mkdir(parents=True, exist_ok=True)
