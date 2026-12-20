@@ -16,7 +16,7 @@ from journal.support.listener_queue import ListenerQueue
 from journal.support.inner_repositories import InnerRepositories
 from journal.support.timed_git import TimedGit
 from journal.support.rejection import Rejection
-from journal.support.worktree_refs import BASES_REF, SAVED_REF, TIPS_REF
+from journal.support.worktree_refs import BASES_REF, DELIVERED_REF, SAVED_REF, TIPS_REF
 from journal.support.worktree import Worktree
 from journal.support.worktree_failure import WorktreeFailure
 from journal.repositories.environments import Environments
@@ -75,7 +75,7 @@ class WorkerBranch:
 
     def recorded_folder(self, worker: Worker, root: Path) -> Path | None:
         """The folder git lists a worktree of the worker's branch in, else the one folder under root that starts with the worker's number."""
-        branch, checkout = f"refs/heads/{self.name(worker)}", self.checkout(worker)
+        branch, checkout = f"refs/heads/{self.name(worker)}", self.checkout(worker) if worker.environment_id else self.config.root
         path = ""
         for line in () if not checkout.is_dir() else self.git("worktree", "list", "--porcelain", cwd=checkout).stdout.splitlines():
             path = line.removeprefix("worktree ") if line.startswith("worktree ") else path
@@ -440,6 +440,9 @@ class WorkerBranch:
         blocked = self.blocking(pending, worker)
         if blocked:
             raise Rejection(f"worker {worker.id}'s work was not merged: something in the project is in the way\n{blocked}")
+        lost = self.lost_deliveries(worker)
+        if lost:
+            raise Rejection(f"worker {worker.id}'s work was not merged: its branch lost the commits it clocked out with in {', '.join(lost)}; put them back on its branch and merge again")
         merges, clashing = self.merge_pending(pending, worker)
         if clashing:
             raise MergeClash(worker.id, clashing)
@@ -693,16 +696,56 @@ class WorkerBranch:
         return any((folder / self.git("rev-parse", "--git-path", name, cwd=folder).stdout.strip()).exists() for name in ("rebase-merge", "rebase-apply"))
 
     def is_empty_step(self, folder: Path) -> bool:
-        return not self.conflicts(folder) and self.git("diff", "--cached", "--quiet", cwd=folder).returncode == 0
+        """Whether the stopped pick has nothing left to apply, since the line already holds its change; a pick that stopped with an untouched index for any other reason is no empty step, and skipping it would drop the worker's commit."""
+        return not self.conflicts(folder) and self.git("diff", "--cached", "--quiet", cwd=folder).returncode == 0 and self.change_held(folder, "REBASE_HEAD", "HEAD")
+
+    def change_held(self, folder: Path, commit: str, target: str) -> bool:
+        """Whether every file the commit changed stands in target exactly as the commit has it."""
+        changed = self.git("diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--root", commit, cwd=folder)
+        if changed.returncode != 0:
+            return False
+        files = [name for name in changed.stdout.split("\0") if name]
+        return not files or self.git("diff", "--quiet", target, commit, "--", *files, cwd=folder).returncode == 0
 
     @staticmethod
     def has_conflict_markers(path: Path) -> bool:
         return path.is_file() and bool(CONFLICT_MARKER.search(path.read_text(errors="replace")))
 
-    def commit_changes(self, worker: Worker, message: str) -> None:
+    def commit_changes(self, worker: Worker, message: str) -> list[tuple[WorkerRepository, str]]:
+        """Commit each repository's uncommitted files; the repository and the commit it made."""
+        committed = []
         for repository in self.changed_repositories(worker):
             self.git("add", "-A", cwd=repository.worktree)
-            self.git("commit", "-qm", message, cwd=repository.worktree)
+            if self.git("commit", "-qm", message, cwd=repository.worktree).returncode == 0:
+                committed.append((repository, self.git("rev-parse", "HEAD", cwd=repository.worktree).stdout.strip()))
+        return committed
+
+    def lost_commits(self, committed: list[tuple[WorkerRepository, str]]) -> list[str]:
+        """The commits made from the worker's files that neither its branch nor the line holds any more, each as its repository and sha."""
+        return [f"{repository.label()} {sha[:9]}" for repository, sha in committed if not self.commit_kept(repository, sha)]
+
+    def commit_kept(self, repository: WorkerRepository, sha: str) -> bool:
+        """Whether the worktree's head holds the commit, as itself, as its rebased copy or as its change."""
+        folder = repository.worktree
+        if self.git("merge-base", "--is-ancestor", sha, "HEAD", cwd=folder).returncode == 0:
+            return True
+        cherry = self.git("cherry", "HEAD", sha, cwd=folder).stdout.splitlines()
+        return not any(line.startswith("+ ") for line in cherry) or self.change_held(folder, sha, "HEAD")
+
+    def delivered_recorded(self, worker: Worker) -> None:
+        """Keep the tip of each repository the worker clocked out with commits in, so the work stays reachable and a merge can tell it lost."""
+        for repository in self.pending(worker):
+            self.git("update-ref", f"{DELIVERED_REF}/{self.name(worker)}", self.tip(repository, worker), cwd=repository.checkout)
+
+    def lost_deliveries(self, worker: Worker) -> list[str]:
+        """The repositories whose branch holds no commit to merge although the worker clocked out with commits there that the line lacks, each with the ref that still holds them."""
+        lost = []
+        for repository in self.repositories(worker):
+            ref = f"{DELIVERED_REF}/{self.name(worker)}"
+            delivered = self.git("rev-parse", "-q", "--verify", f"{ref}^{{commit}}", cwd=repository.checkout).stdout.strip()
+            if delivered and not self.commits(repository, worker) and any(line.startswith("+ ") for line in self.git("cherry", self.into(repository), delivered, cwd=repository.checkout).stdout.splitlines()):
+                lost.append(f"{repository.label()} (its commits are kept as {ref} at {delivered[:9]})")
+        return lost
 
     def changed_repositories(self, worker: Worker) -> list[WorkerRepository]:
         return [repository for repository in self.repositories(worker) if repository.is_present and not self.is_rebasing(repository.worktree) and self.status_files(repository.worktree)]
@@ -818,6 +861,7 @@ class WorkerBranch:
             self.worktree_list_pruned(checkout)
             self.git("branch", "-D", branch, cwd=checkout)
             self.git("update-ref", "-d", f"{BASES_REF}/{branch}", cwd=checkout)
+            self.git("update-ref", "-d", f"{DELIVERED_REF}/{branch}", cwd=checkout)
 
     def worktree_list_pruned(self, checkout: Path) -> None:
         listed = [Path(line.removeprefix("worktree ")) for line in self.git("worktree", "list", "--porcelain", cwd=checkout).stdout.splitlines() if line.startswith("worktree ")]

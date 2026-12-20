@@ -101,11 +101,14 @@ class DepartureCommand(Command):
         if missing:
             raise Rejection(f"point {', '.join(map(str, missing))} of task {task.id} has no proof: `journal proof <point> \"<file:line and test>\"`")
         start_heads = self.branch.worktree_heads(worker)
-        self.branch.commit_changes(worker, f"Task {task.id}: {task.title}")
+        committed = self.branch.commit_changes(worker, f"Task {task.id}: {task.title}")
         self.plugin_check(WorkerClockingOut, worker, task, TESTING_REFUSAL)
         clashing = self.clashing(worker)
         if clashing:
             raise Rejection(f"your work, rebased onto {self.branch.project_heads(worker)}, clashes: {clashing}; {REBASE_STEPS}, then clock out")
+        lost = self.branch.lost_commits(committed)
+        if lost:
+            raise Rejection(f"your work reaches no commit: {', '.join(lost)} was committed, but the rebase onto the project's branch left it out of your branch; ask the agent that sent you to look, and clock out again")
         uncommitted = self.branch.uncommitted_files(worker) if worker.worktree else []
         if uncommitted:
             raise Rejection(f"still not committed after the journal's commit: {', '.join(uncommitted)}; check git status, fix it and clock out")
@@ -125,6 +128,7 @@ class DepartureCommand(Command):
         if self.turns.has_command(str(self.branch.place(worker))):
             self.tested_if_changed(worker, task, args.tests, caller)
         self.plugin_check(WorkerDelivering, worker, task, DELIVERY_REFUSAL)
+        self.branch.delivered_recorded(worker)
         self.reports.delivered(worker, args.report, caller.actor)
         print(f"worker {worker.id} clocked out of task {task.id}; the agent that sent you checks each proof")
         started = self.stacks.running(self.branch.place(worker)) if worker.worktree else []
