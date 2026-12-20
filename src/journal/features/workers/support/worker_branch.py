@@ -442,7 +442,7 @@ class WorkerBranch:
             raise Rejection(f"worker {worker.id}'s work was not merged: something in the project is in the way\n{blocked}")
         lost = self.lost_deliveries(worker)
         if lost:
-            raise Rejection(f"worker {worker.id}'s work was not merged: its branch lost the commits it clocked out with in {', '.join(lost)}; put them back on its branch and merge again")
+            raise Rejection(f"worker {worker.id}'s work was not merged: its branch lost the commits it clocked out with in {', '.join(lost)}")
         merges, clashing = self.merge_pending(pending, worker)
         if clashing:
             raise MergeClash(worker.id, clashing)
