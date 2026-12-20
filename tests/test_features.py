@@ -8983,3 +8983,41 @@ def test_the_rebase_line_a_worker_is_sent_says_its_clock_out_has_not_stood():
     for line in (clean, clash):
         assert "clock-out has not stood" in line and "run journal clock-out again" in line, line
         assert "Go on with your task" not in line, line
+
+
+def test_a_stopped_pick_with_nothing_staged_is_no_empty_step_while_the_line_lacks_its_change(app: App, monkeypatch):
+    """20 Dec, tasks 7984, 10862 and 10916: a pick that stopped without a conflict and with an untouched index was skipped as empty, which dropped the worker's commit."""
+    root = workspace_made(app, ("platform",))
+    _, folder, _ = worktree_worker(app, monkeypatch, "platform totals")
+    worker_tip = committed(folder / "platform", "totals.php", "<?php\n// the worker's totals\n")
+    line = committed(root / "platform", "totals.php", "<?php\n// the project's totals\n")
+    assert git_run(folder / "platform", "rebase", line).returncode != 0, "the pick clashes and stops"
+    git_run(folder / "platform", "checkout", line, "--", "totals.php")
+    branch = app.container.get(WorkerBranch)
+    assert not branch.is_empty_step(folder / "platform"), "the worker's change is not on the line, so skipping the pick would lose it"
+    git_run(folder / "platform", "rebase", "--abort")
+    assert branch.change_held(folder / "platform", worker_tip, worker_tip) and not branch.change_held(folder / "platform", worker_tip, line), "a change is held only where its files stand as the commit has them"
+
+
+def test_a_clock_out_whose_commit_the_rebase_left_off_its_branch_is_refused(app: App, monkeypatch):
+    """20 Dec, task 10916: the worktree was clean at base after a clock-out that had passed, its edits in no commit."""
+    root = workspace_made(app, ("platform",))
+    _, folder, caller = worktree_worker(app, monkeypatch, "platform totals")
+    base = git_run(root / "platform", "rev-parse", "HEAD").stdout.strip()
+    (folder / "platform/totals.php").write_text("<?php\n// totals\n")
+    monkeypatch.setattr(WorkerBranch, "rebased_onto_branch", lambda self, worker: git_run(folder / "platform", "reset", "-q", "--hard", base) and "")
+    out = proved_and_out(app, caller, "platform/totals.php:1")
+    assert out.code != 0 and "your work reaches no commit" in out.error, out.error
+
+
+def test_a_merge_of_a_branch_that_lost_the_commits_it_clocked_out_with_is_refused_not_reported_as_no_commit(app: App, monkeypatch):
+    """20 Dec, tasks 7984 and 10862: the worker branch stood at base, its commits only under refs/journal, and the merge said it had no commit to merge."""
+    root = workspace_made(app, ("platform",))
+    _, folder, caller = worktree_worker(app, monkeypatch, "platform totals")
+    base = git_run(root / "platform", "rev-parse", "HEAD").stdout.strip()
+    (folder / "platform/totals.php").write_text("<?php\n// totals\n")
+    assert proved_and_out(app, caller, "platform/totals.php:1").code == 0
+    git_run(folder / "platform", "reset", "-q", "--hard", base)
+    merged = checked_and_merged(app)
+    assert merged.code != 0 and "lost the commits it clocked out with in platform" in merged.error and "refs/journal/delivered/" in merged.error, merged.error
+    assert "no commit to merge" not in merged.error + merged.text
