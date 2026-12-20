@@ -20,10 +20,17 @@ class CarryCommand(Command):
         settle.add_argument("commit")
         settle.add_argument("--reason", required=True, help="why the commit must never ship, such as the pull request that superseded it")
         settle.add_argument("--repository", default="", help="the folder of an inner repository the commit belongs to; the project's own when not named")
+        listed = self.verb(verbs, "list", "print the commits of the carry ref that origin's branch lacks, with their files, so each can be settled or delivered")
+        listed.add_argument("--repository", default="", help="the folder of an inner repository; the project's own when not named")
 
     def settle(self, args: Namespace, caller: Caller) -> int:
         refused = self.carry.settle(self.config.root / args.repository, args.commit, args.reason)
         if refused:
             raise Rejection(refused)
         print(f"{args.commit} is settled as superseded: {args.reason}; the next merge moves the carry ref to origin without it")
+        return 0
+
+    def list(self, args: Namespace, caller: Caller) -> int:
+        commits = self.carry.carry_only(self.config.root / args.repository)
+        print("\n".join(commits) if commits else "the carry ref holds no commit that origin lacks")
         return 0

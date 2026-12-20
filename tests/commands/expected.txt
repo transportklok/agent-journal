@@ -1971,6 +1971,16 @@ options:
                         the folder of an inner repository the commit belongs
                         to; the project's own when not named
 
+$ agent: journal carry list --help
+exit 0
+usage: journal carry list [-h] [--repository REPOSITORY]
+
+options:
+  -h, --help            show this help message and exit
+  --repository REPOSITORY
+                        the folder of an inner repository; the project's own
+                        when not named
+
 $ agent: journal worker list
 exit 0
 
