@@ -343,3 +343,9 @@ def test_the_row_syncs_old_files_move_into_the_backups_once_and_the_librarys_fil
     assert sorted(path.name for path in moved) == ["dumps", "messages"] and all(path.parent.parent == backups for path in moved), "the old folders move into one folder of the backups"
     assert (moved[0] / ("4" if moved[0].name == "messages" else "2") / "a.txt").is_file() and (files / "items/skill/release/1/a.txt").is_file(), "with their files, and the library's stay where they are"
     assert OldRowFiles(files, backups).moved() == [], "a second start moves nothing"
+
+
+def test_a_generated_password_never_holds_the_name_of_the_members_email(monkeypatch):
+    from sync_server import password_answer
+    monkeypatch.setattr(password_answer, "LETTERS", "ab")
+    assert all("aaa" not in password_answer.PasswordAnswer.generated("aaa@example.com").password for _ in range(50))
