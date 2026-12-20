@@ -80,8 +80,10 @@ def test_the_orchestrator_reads_the_users_doc_edits_with_the_claude_docs_tools(s
 
 
 @story(OrchestratorOpenTask, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
-def test_the_orchestrator_reads_the_review_page_it_publishes(story):
+def test_the_orchestrator_reads_the_review_page_it_publishes_and_looks_at_its_screenshots(story):
+    """20 Dec: the user wants the orchestrator to see screenshots; refusing them kept it from publishing the review pages."""
     story.agent_reads(story.agents.subject, ".workspaces/scratch/5576/index.html").expect_allowed()
+    story.agent_reads(story.agents.subject, ".workspaces/review/5576/admin-portal.png").expect_allowed()
     story.expect_stack(story.agents.subject, Orchestrating)
 
 
