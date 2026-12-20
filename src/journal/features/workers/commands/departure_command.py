@@ -108,7 +108,7 @@ class DepartureCommand(Command):
             raise Rejection(f"your work, rebased onto {self.branch.project_heads(worker)}, clashes: {clashing}; {REBASE_STEPS}, then clock out")
         lost = self.branch.lost_commits(committed)
         if lost:
-            raise Rejection(f"your work reaches no commit: {', '.join(lost)} was committed, but the rebase onto the project's branch left it out of your branch; ask the agent that sent you to look, and clock out again")
+            raise Rejection(f"your work reaches no commit: the rebase left {', '.join(lost)} off your branch; ask the agent, then clock out again")
         uncommitted = self.branch.uncommitted_files(worker) if worker.worktree else []
         if uncommitted:
             raise Rejection(f"still not committed after the journal's commit: {', '.join(uncommitted)}; check git status, fix it and clock out")

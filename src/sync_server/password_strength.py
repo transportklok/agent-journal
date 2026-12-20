@@ -13,9 +13,14 @@ class PasswordStrength:
     """Whether a new password is strong enough: a passphrase of 20 characters or more, or 12 or more mixing three of lower case, upper case, digits and symbols; in neither case holding the name of its email."""
 
     @staticmethod
-    def check(password: str, email: str) -> None:
+    def holds_name(password: str, email: str) -> bool:
+        """Whether the password holds the name before the @ of the email."""
         name = email.split("@")[0].lower()
-        if len(name) >= SHORTEST_NAME and name in password.lower():
+        return len(name) >= SHORTEST_NAME and name in password.lower()
+
+    @staticmethod
+    def check(password: str, email: str) -> None:
+        if PasswordStrength.holds_name(password, email):
             raise Refusal("a password never holds the name of its email")
         if len(password) >= PASSPHRASE_CHARACTERS:
             return

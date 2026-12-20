@@ -30,8 +30,9 @@ class AdminHandler:
 
     def password_reset(self, token: str, account_id: int) -> PasswordAnswer:
         self.devices.admin(token)
-        password = PasswordAnswer.generated()
-        self.accounts.password_set(self.accounts.find(account_id), password.password)
+        account = self.accounts.find(account_id)
+        password = PasswordAnswer.generated(account.email)
+        self.accounts.password_set(account, password.password)
         return password
 
     def remove(self, token: str, account_id: int) -> Account:
