@@ -135,10 +135,11 @@ class Connection:
             with self._writing:
                 yield self
             return
-        asked = time.perf_counter()
+        asked, blocked_by = time.perf_counter(), self.slow.holder
         with self.stages.timed("write lock wait"):
             self._writing.acquire()
         held = time.perf_counter()
+        self.slow.holding()
         try:
             local.execute("BEGIN IMMEDIATE")
             self._threads.committed, self._threads.written, self._threads.rewritten = [], set(), []
@@ -157,8 +158,9 @@ class Connection:
             for tables, key, rows, versions in self._threads.__dict__.pop("rewritten", []):
                 self.cache.stored(tables, key, rows, tuple(version + (table in changed_tables) for table, version in zip(tables, versions)))
         finally:
+            self.slow.released()
             self._writing.release()
-            self.slow.held(held - asked, time.perf_counter() - held)
+            self.slow.held(held - asked, time.perf_counter() - held, blocked_by)
         for work in self._threads.__dict__.pop("committed", []):
             work()
 
