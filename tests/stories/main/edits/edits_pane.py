@@ -9,8 +9,10 @@ OLDER_EDITS = 20
 
 
 @story(WorkingAgent, mode=BUILDER_MODE, subject=AgentRole.MAIN)
-def test_the_edits_pane_shows_an_edit_and_a_file_a_shell_line_wrote_with_their_lines_counted(story):
+def test_the_edits_pane_shows_an_edit_and_a_file_a_shell_line_wrote_with_their_lines_counted_and_never_a_secrets_file(story):
+    """21 Dec: workers' .env files, tokens and all, were kept whole in the edits table."""
     story.agent_has_edited(story.agents.subject, "a.py")
+    story.agent_has_edited(story.agents.subject, ".env")
     story.project_file("b.py", 2)
     story.agent_has_run_in_the_shell(story.agents.subject, "sed -i '' s/x/y/ b.py")
     result = story.user_opens(f"/journal/agents/{story.main_agent_id()}/edits")

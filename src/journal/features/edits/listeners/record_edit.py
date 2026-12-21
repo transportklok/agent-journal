@@ -42,20 +42,20 @@ class RecordEdit(AgentListener[ToolFinished]):
             return
         call_paths = [p for p in event.call.edited_paths if Part.is_project_file(p)]
         for path in dict.fromkeys(self.project_path(p) for p in [*call_paths, *self.modified_at.moved(event.tool_use)]):
-            if not Part.is_journal_owned(path):
+            if is_kept(path):
                 self.changed(event, path)
 
     def patched(self, event: ToolFinished) -> None:
         if not event.call.edited_paths:
             return
         path = self.project_path(event.call.edited_paths[0])
-        if Part.is_journal_owned(path):
+        if not is_kept(path):
             return
         patch = PatchRows.build(event.response)
         old_text = self.copies.last_text(path) if patch.rows else ""
         if not patch.rows:
             for file_path in dict.fromkeys(self.project_path(p) for p in event.call.edited_paths):
-                if not Part.is_journal_owned(file_path):
+                if is_kept(file_path):
                     self.changed(event, file_path)
             return
         self.recorded(Edit(session=event.session, tool_use=event.tool_use, path=path, edit_type="create" if isinstance(event.call.operation, FileWrite) else "edit", time=self.time_source.seconds(),
@@ -102,3 +102,8 @@ class RecordEdit(AgentListener[ToolFinished]):
             return str(Path(path).resolve().relative_to(self.config.root.resolve()))
         except ValueError:
             return Path(path).name
+
+
+def is_kept(path: str) -> bool:
+    """Whether an edit of the file is kept: the journal's own files are not, nor a secrets file, whose text would keep its tokens."""
+    return not Part.is_journal_owned(path) and not Part.is_secrets_file(path)
