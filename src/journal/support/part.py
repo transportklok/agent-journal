@@ -98,6 +98,12 @@ class Part:
         normal = os.path.normpath(path)
         return not (normal + "/").startswith(WORKTREES + "/") and any((normal + "/").startswith(owned + "/") for owned in JOURNAL_OWNED)
 
+    @staticmethod
+    def is_secrets_file(path: str) -> bool:
+        """A dotenv file, such as .env or .env.production, whose lines are tokens and passwords."""
+        name = os.path.basename(path)
+        return name == ".env" or name.startswith(".env.")
+
     @classmethod
     def is_project_file(cls, word: str) -> bool:
         if word.startswith("$"):
