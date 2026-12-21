@@ -21,10 +21,12 @@ def test_a_report_that_passes_every_point_signs_the_work_off_and_ends_the_review
 
 
 @story(ReviewerAtWork, mode=ORCHESTRATOR_MODE, subject=AgentRole.REVIEWER)
-def test_a_report_that_leaves_a_point_undecided_goes_to_the_agent_to_decide(story):
-    result = story.agent_runs(story.agents.subject, "review record '1 passed. 2 undecided: the grammar file is missing.'")
+def test_a_report_that_leaves_a_point_undecided_goes_to_the_agent_to_decide_though_the_worker_run_ends_meanwhile(story):
+    """21 Dec: workers 10838 and 10941 stayed in review after an undecided report, since their run's end wrote back the row it read before the review ended, and the orchestrator never saw them waiting."""
+    result = story.worker_run_ends_on_the_row_it_read_before(story.agents.workers.first(), lambda: story.agent_runs(story.agents.subject, "review record '1 passed. 2 undecided: the grammar file is missing.'"))
     result.expect_command_passed()
     result.expect_agent_told(story.agents.main, ReviewingNudges.REVIEW_UNDECIDED)
+    story.expect_worker(story.agents.workers.first(), state=WorkerState.DELIVERED, review_pending=False)
     story.expect_stack(story.agents.subject, Void, Reviewing, Ended)
 
 
