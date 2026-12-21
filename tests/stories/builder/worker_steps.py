@@ -84,6 +84,16 @@ class WorkerSteps:
             runner.finish(worker, 0, Actor.system())
         return self.observed(f"the {agent.role}'s run ends", None, None)
 
+    def worker_run_ends_on_the_row_it_read_before(self, agent: StoryAgent, meanwhile: Callable[[], StepResult]) -> StepResult:
+        """The worker's run ends on the row it read before meanwhile ran, as a run that ends while its reviewer reports does."""
+        runner = self.app.container.get(WorkerRunner)
+        with self.app.container.get(Scope).environment(1):
+            read = self.app.container.get(Workers).find(agent.number)
+        happened = meanwhile()
+        with self.app.container.get(Scope).environment(1):
+            runner.close(read, "the parser is done", Actor.system())
+        return happened
+
     def worker_belongs_to_another_session(self, agent: StoryAgent) -> StepResult:
         with self.app.container.get(Scope).environment(1):
             workers = self.app.container.get(Workers)

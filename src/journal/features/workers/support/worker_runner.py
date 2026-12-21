@@ -272,7 +272,8 @@ class WorkerRunner:
         return not current.is_mid_turn() and current.is_dispatched()
 
     def close(self, current: Worker, outcome: str, actor: Actor) -> None:
-        self.workers.save(current.unfinished(self.time_source.seconds(), outcome) if current.is_mid_turn() else current, actor)
+        """Apply the run's end to the row as it is now: a review that ended while the run ended stays ended (21 Dec, workers 10838 and 10941)."""
+        self.workers.rewritten(current, actor, lambda fresh: (fresh.unfinished(self.time_source.seconds(), outcome) if fresh.is_mid_turn() else fresh).with_(resume=current.resume))
 
     def reported(self, current: Worker, outcome: str, summary: str, actor: Actor) -> None:
         self.reports.file(current, f"{outcome}\n\n{summary}" if summary else outcome, actor)
