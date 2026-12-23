@@ -32,7 +32,7 @@ class WorkerHooks:
         if not worker.session:
             worker = self.workers.save(worker.with_(session=hook.session).with_event(WorkerSessionBound(environment_id=worker.environment_id)), Actor.system())
         agent = self.agents.worker_agent(hook.session, environment.row_id, hook.provider)
-        if agent.state not in (Void.name, Ended.name):
+        if agent.state not in (Void.name, Ended.name) and not worker.is_dispatched():
             return agent
         self.assigner.assigned(worker)
         return self.agents.worker_agent(hook.session, environment.row_id, hook.provider)
