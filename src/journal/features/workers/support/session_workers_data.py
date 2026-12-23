@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from pathlib import Path
 
 from journal.models.worker import Worker
 from journal.models.worker_todo import WorkerTodo
@@ -11,3 +12,5 @@ class SessionWorkersData:
     session_workers: tuple[Worker, ...] = ()
     todos: tuple[WorkerTodo, ...] = ()
     unfinished_outputs: tuple[int, ...] = ()
+    main_checkout: Path = Path()
+    journal_home: Path = Path()

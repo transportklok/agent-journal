@@ -1,6 +1,8 @@
 from dataclasses import dataclass
+from pathlib import Path
 
 from journal.engine.base_state import BaseState
+from journal.models.worker import Worker
 from journal.engine.support.settings import Settings
 from journal.engine.support.transition import Transition
 from journal.events.agent.command_ended import CommandEnded
@@ -38,11 +40,22 @@ class WorkingTask(BaseState):
         rows = event.data.part(SessionWorkersPart).session_workers
         if event.call.writes and rows and rows[0].edit_lock:
             return self.refuse(WorkersNudges.EDIT_LOCK.create())
+        outside = self.main_checkout_write(event, rows)
+        if outside:
+            return self.refuse(WorkersNudges.MAIN_CHECKOUT_WRITE.create(path=outside))
         if any(part.is_git for part in event.call.parts):
             return self.refuse(WorkersNudges.WORKER_GIT_REFUSAL.create())
         allowed = {JOURNAL, *(kind.strip() for kind in str(settings.value(WorkersOptions.COMMAND_KINDS)).split(","))}
         refused = next((part for part in event.call.parts if not part.is_journal and part.classification.command_type not in allowed), None)
         return self.refuse(KIND_REFUSALS.get(refused.classification.command_type, WorkersNudges.COMMAND_KIND_REFUSAL).create(command=refused.text)) if refused else self.none()
+
+    def main_checkout_write(self, event: ToolStarting, rows: tuple[Worker, ...]) -> str:
+        """The first path a worker without a worktree writes inside the main checkout, outside the journal's own folder, or an empty string."""
+        data = event.data.part(SessionWorkersPart)
+        if not event.call.writes or not rows or rows[0].worktree:
+            return ""
+        paths = (Path(path).expanduser().resolve() for path in event.call.edited_paths if Path(path).expanduser().is_absolute())
+        return next((str(path) for path in paths if path.is_relative_to(data.main_checkout) and not path.is_relative_to(data.journal_home)), "")
 
     def on_stop(self, event: Stop, settings: Settings) -> Transition:
         unfinished = event.data.part(SessionWorkersPart).unfinished_outputs
