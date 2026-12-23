@@ -3069,3 +3069,17 @@ def test_the_newest_claude_and_codex_models_are_ranked_so_the_gate_clamps_and_pi
     assert allowed.clamped("codex", "verifier", "gpt-6.2-astra")[0] in ("gpt-6-astra", "gpt-6.3-astra"), "gpt-6.2-astra sits between the two"
     assert allowed.strongest("codex", "verifier") == "gpt-6.3-astra" and allowed.strongest("codex", "journal-medior") == "gpt-6.2-astra"
     assert allowed.strongest("codex", "reviewer") == "gpt-5.6-sol"
+
+
+def test_the_newest_models_are_ranked_so_the_gate_judges_them_and_strongest_picks_them():
+    from types import SimpleNamespace
+    from journal.features.workers.support.allowed_models import AllowedModels
+    from journal.providers.providers import Providers
+    lines = ["claude journal-senior: sonnet, opus, fable", "claude journal-medior: sonnet, opus", "codex journal-senior: gpt-6.2-sol, gpt-6.2-astra, gpt-6.3-astra", "codex journal-medior: gpt-6.2-sol, gpt-6.2-astra"]
+    allowed = AllowedModels(SimpleNamespace(texts=lambda option: tuple(lines)), Providers())
+    assert allowed.strongest("claude", "journal-senior") == "fable", "fable outranks opus"
+    assert allowed.clamped("claude", "journal-medior", "fable")[0] == "opus", "fable is judged and comes down to the strongest allowed"
+    assert allowed.clamped("claude", "journal-senior", "fable") == ("fable", ""), "an allowed fable is left alone"
+    assert allowed.strongest("codex", "journal-senior") == "gpt-6.3-astra", "6.3 astra outranks 6.2 astra and 6.2 sol"
+    assert allowed.clamped("codex", "journal-medior", "gpt-6.3-astra")[0] == "gpt-6.2-astra", "6.3 astra is judged and comes down to 6.2 astra"
+    assert allowed.clamped("codex", "journal-medior", "gpt-6.2-astra") == ("gpt-6.2-astra", ""), "an allowed 6.2 astra is left alone"
