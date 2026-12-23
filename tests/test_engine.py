@@ -3054,3 +3054,18 @@ def test_every_move_of_an_agent_stack_runs_under_the_machines_lock_on_a_freshly_
     for method in (StateMachine.reply, StateMachine.manual, StateMachine.push, StateMachine.pop, StateMachine.reset):
         assert "self.stack_lock" in inspect.getsource(method), f"{method.__name__} runs under the lock"
     assert "self.agents.find(agent.row_id)" in inspect.getsource(StateMachine.reply), "a reply starts from the agent as stored now, not as it was read before the lock"
+
+
+def test_the_newest_claude_and_codex_models_are_ranked_so_the_gate_clamps_and_picks_them():
+    from types import SimpleNamespace
+    from journal.features.workers.support.allowed_models import AllowedModels
+    from journal.providers.providers import Providers
+    lines = ["claude reviewer: sonnet", "claude verifier: sonnet, fable", "claude journal-medior: sonnet, opus, fable", "codex reviewer: gpt-5.6-sol", "codex verifier: gpt-6-astra, gpt-6.3-astra", "codex journal-medior: gpt-6.2-sol, gpt-6.2-astra"]
+    allowed = AllowedModels(SimpleNamespace(texts=lambda option: tuple(lines)), Providers())
+    assert allowed.clamped("claude", "reviewer", "claude-fable-5-2")[0] == "claude-sonnet-5-2", "fable over the maximum comes down"
+    assert allowed.clamped("claude", "verifier", "opus")[0] == "fable" and allowed.clamped("claude", "verifier", "claude-fable-5-2") == ("claude-fable-5-2", ""), "fable is judged, and allowed where listed"
+    assert allowed.strongest("claude", "journal-medior") == "fable" and allowed.strongest("claude", "verifier") == "fable"
+    assert allowed.clamped("codex", "reviewer", "gpt-6.2-sol")[0] == "gpt-5.6-sol" and allowed.clamped("codex", "reviewer", "gpt-6.3-astra")[0] == "gpt-5.6-sol", "the new Codex models come down to the maximum"
+    assert allowed.clamped("codex", "verifier", "gpt-6.2-astra")[0] in ("gpt-6-astra", "gpt-6.3-astra"), "gpt-6.2-astra sits between the two"
+    assert allowed.strongest("codex", "verifier") == "gpt-6.3-astra" and allowed.strongest("codex", "journal-medior") == "gpt-6.2-astra"
+    assert allowed.strongest("codex", "reviewer") == "gpt-5.6-sol"
