@@ -3,6 +3,7 @@ from collections.abc import Callable
 from journal.features.profiles.support.profile_files import ProfileFiles
 from journal.features.templates.shipped import JOURNAL_TESTS
 from journal.features.workers.support.allowed_models import AllowedModels
+from journal.features.workers.support.path_mentions import PathMentions
 from journal.features.workers.support.worker_branch import WorkerBranch
 from journal.features.workers.support.worker_launch import WorkerLaunch
 from journal.features.workers.support.worker_runner import WorkerRunner
@@ -57,7 +58,11 @@ class WorkerDispatch:
         self.worker_profile(shape.profile)
         model, _ = self.allowed_model(shape.provider, shape.profile, self.model(shape.profile, shape.provider))
         brief = "\n\n".join((task.brief, *self.plan_bases(task), f"You change: {CHANGES}", f"How you test: {self.testing_brief()}"))
-        return Worker(name=NAMES[task.row_id % len(NAMES)], brief=brief, provider=shape.provider, model=model, profile=shape.profile, worktree=shape.worktree, library_links=shape.library_links, library_copies=shape.library_copies, dispatcher=dispatcher).contacted(self.time_source.seconds())
+        return Worker(name=NAMES[task.row_id % len(NAMES)], brief=brief, provider=shape.provider, model=model, profile=shape.profile, worktree=shape.worktree or self.changes_files(task), library_links=shape.library_links, library_copies=shape.library_copies, dispatcher=dispatcher).contacted(self.time_source.seconds())
+
+    def changes_files(self, task: Task) -> bool:
+        """Whether the task's brief, or the brief of a plan it is in, names a file: such a task changes repository files, so its worker needs a worktree."""
+        return any(PathMentions.build(text) for text in (task.brief, *(plan.brief for plan in self.plans.containing(task))))
 
     def plan_bases(self, task: Task) -> tuple[str, ...]:
         """The sentences naming the branch its work is on that the task's plans carry, for a task whose own brief names none."""

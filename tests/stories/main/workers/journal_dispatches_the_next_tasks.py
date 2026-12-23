@@ -218,3 +218,15 @@ def test_a_plan_task_whose_own_brief_names_its_branch_keeps_that_branch_and_is_n
     story.expect_worker_brief_lacking(story.newest("workers"), PLAN_BASE)
     story.expect_task(story.tasks.second_phase, delegated=False)
     story.expect_stack(story.agents.subject, Orchestrating, OrchestratingPlan)
+
+
+@story(OrchestratorWorker, mode=ORCHESTRATOR_MODE, subject=AgentRole.MAIN)
+@setting(WorkersOptions.AUTO_DISPATCH, True)
+@setting(WorkersOptions.AUTO_DISPATCH_LIMIT, TWO_PLACES)
+def test_a_task_whose_brief_names_a_file_is_handed_out_with_a_worktree_though_the_last_worker_had_none(story):
+    story.project_is_a_git_repository()
+    parser = story.agent_creates_briefed_task(story.agents.subject, "the parser", "- changes src/parser.py to read each rule")
+    story.journal_dispatches_the_next_tasks()
+    story.expect_task(parser, delegated=True)
+    story.expect_worker(story.newest("workers"), state=WorkerState.DISPATCHED, worktree=True)
+    story.expect_stack(story.agents.subject, Orchestrating)
