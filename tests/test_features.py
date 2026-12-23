@@ -4716,6 +4716,28 @@ def test_stop_and_send_find_a_workers_process_after_a_restart(app: App, monkeypa
     assert len(reports) == 1 and started[-1] == 2 and workers.find(2).brief == "now the locks", "its missing outcome is filed first, then the job goes out"
 
 
+def test_a_sent_worker_whose_session_starts_is_shown_as_clocked_in(app: App, monkeypatch):
+    from journal.repositories.workers import Workers
+    monkeypatch.setattr(WorkerRunner, "start", lambda self, worker, actor: None)
+    kept_conversation(app, monkeypatch)
+    hook(app, "SessionStart")
+    console, workers = app.console(), app.container.get(Workers)
+    dispatched(console, ["Mr. Hollerith", "the tally", "--changes", "the files of its task", "--tests", "Scoped tests", "--profile", "journal-medior", "--model", "fast"], AGENT)
+    workers.save(workers.find(1).with_(session="w-1"), USER.actor)
+    worker = Caller.worker("main", 1, "w-1", "claude")
+    assert console.run(["clock-in"], worker).code == 0
+    posted(app, "/hooks/claude", {"hook_event_name": "PreToolUse", "session_id": "w-1", "tool_name": "Bash", "tool_input": {}}, {"X-Journal-Env": "main"})
+    app.runtime().deferred.drain()
+    from journal.repositories.agents import Agents
+    console.run(["worker", "report", "1", "done"], worker)
+    workers.save(workers.find(1).with_(resume="sess-1"), USER.actor)
+    assert console.run(["worker", "send", "1", "now the next"], AGENT).code == 0
+    assert workers.find(1).state == WorkerState.DISPATCHED, "a sent worker is dispatched until its session starts"
+    posted(app, "/hooks/claude", {"hook_event_name": "SessionStart", "session_id": "w-1", "source": "resume"}, {"X-Journal-Env": "main"})
+    app.runtime().deferred.drain()
+    assert workers.find(1).state == WorkerState.READY, "its session starting on the task its clock-in started shows it as clocked in, whether its agent row rests or is live"
+
+
 def test_a_revived_worker_goes_on_in_its_own_worktree_and_branch_and_keeps_its_work(app: App, monkeypatch):
     import shutil
     import subprocess
