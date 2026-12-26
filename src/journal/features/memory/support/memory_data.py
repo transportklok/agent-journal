@@ -18,3 +18,4 @@ class MemoryData:
     shown_count: int = 0
     repeating: tuple[RepeatingReminder, ...] = ()
     shown: tuple[str, ...] = ()
+    rules: str = ""

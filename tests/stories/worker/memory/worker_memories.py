@@ -85,3 +85,14 @@ def test_a_worker_sent_its_next_job_is_shown_its_own_memories_at_clock_in_and_ne
     story.expect_answer_text("the parser reads")
     story.expect_task(story.tasks.briefed, delegated=True)
     story.expect_stack(story.agents.subject, Void, WorkingTask)
+
+
+@story(DispatchedWorker, mode=BUILDER_MODE, subject=AgentRole.WORKER)
+def test_a_worker_is_shown_every_rule_by_its_number_at_clock_in(story):
+    """26 Dec: workers were shown no rule at all, so the user's 'one card on a settings page' ruling never reached the worker that built the page, and he had to say it again."""
+    story.user_types("rule create 'Always build a settings page as exactly one card. Never two cards on one page.' --reason 'the user said so'")
+    rule = story.created_number("rule")
+    story.agent_clocks_in(story.agents.subject)
+    result = story.agent_has_run_printing(story.agents.subject, "journal clock-in", "")
+    result.expect_agent_told(story.agents.subject, MemoryNudges.WORKER_RULES, rules=f"{rule}. Always build a settings page as exactly one card.")
+    story.expect_stack(story.agents.subject, Void, WorkingTask)

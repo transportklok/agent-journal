@@ -4,7 +4,7 @@ from journal.support.timeout import Timeout
 
 class BriefingNudges:
     JOURNAL_READY = Nudge("briefing", "journal_ready", "the journal is ready on {{env}}", repeat=Timeout.seconds(0))
-    ACTIVE_RULES = Nudge("briefing", "rules_in_force", "{{count}} rules in force: {{rows|cap=3000}}", repeat=Timeout.seconds(0), longest_characters=3031, longest_reason="it lists every rule at the session start")
+    ACTIVE_RULES = Nudge("briefing", "rules_in_force", "{{count}} rules in force, newest first, each by its number and first sentence; read one whole with `journal rule read <n>` before work it touches: {{rows|cap=16000}}", repeat=Timeout.seconds(0), longest_characters=16160, longest_reason="it lists every rule at the session start, one sentence each")
     ENVIRONMENT_MEMORIES = Nudge("briefing", "memories_here", "your memories, heaviest first: {{rows|cap=3000}}", repeat=Timeout.seconds(0), longest_characters=3041, longest_reason="it lists every memory at the session start")
     ENVIRONMENT_REMINDERS = Nudge("briefing", "reminders_here", "reminders: {{rows|cap=3000}}", repeat=Timeout.seconds(0), longest_characters=3021, longest_reason="it lists every reminder at the session start")
     JOURNAL_DISCRETION = Nudge("briefing", "handle_the_journal_quietly", "in chat, talk only of the user's work, never the journal's lines, hooks, skills, replies, or what you read, load or log", "", repeat=Timeout.seconds(0))
