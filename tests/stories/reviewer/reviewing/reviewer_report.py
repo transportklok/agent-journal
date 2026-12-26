@@ -67,3 +67,13 @@ def test_a_report_on_a_worker_that_lost_its_task_meanwhile_ends_the_reviewer_unp
     story.expect_row("reviewers", story.agents.subject.number, {"state": ReviewerState.REVIEWED})
     story.expect_no_message_containing("reports: worker")
     story.expect_stack(story.agents.subject, Void, Reviewing, Ended)
+
+
+@story(ReviewerAtWork, mode=ORCHESTRATOR_MODE, subject=AgentRole.REVIEWER)
+def test_a_report_on_work_whose_review_was_settled_meanwhile_ends_the_reviewer_unposted(story):
+    """26 Dec: worker 12356's review was settled while reviewer 12347 judged it; each report was posted, then refused with "worker 12356 has no work in review", 22 times in two minutes."""
+    story.worker_review_settles_meanwhile(story.agents.workers.first())
+    result = story.agent_runs(story.agents.subject, "review record '1 undecided: the worker cannot run git.'")
+    result.expect_command_passed()
+    story.expect_no_message_containing("reports: worker")
+    story.expect_stack(story.agents.subject, Void, Reviewing, Ended)

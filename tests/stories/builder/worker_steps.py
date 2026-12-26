@@ -101,6 +101,12 @@ class WorkerSteps:
             self.app.container.get(Tasks).release(Ref(WORKERS, agent.number), Actor.system())
         return self.observed(f"the {agent.role} holds no task any more", None, None)
 
+    def worker_review_settles_meanwhile(self, agent: StoryAgent) -> StepResult:
+        with self.app.container.get(Scope).environment(1):
+            workers = self.app.container.get(Workers)
+            workers.save(workers.find(agent.number).with_(review_pending=False, review_queued_at=0.0), Actor.system())
+        return self.observed(f"the {agent.role}'s review is settled meanwhile", None, None)
+
     def worker_belongs_to_another_session(self, agent: StoryAgent) -> StepResult:
         with self.app.container.get(Scope).environment(1):
             workers = self.app.container.get(Workers)

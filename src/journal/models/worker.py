@@ -185,6 +185,10 @@ class Worker(Helper):
     def reviewed(self, time: float, task: int, reviewer: Reviewer, report: str) -> "Worker":
         return self.review_ended(time, "reviewed").with_event(WorkerReviewed(environment_id=self.environment_id, time=time, worker=self.mention(), task=task, reviewer=reviewer.id, reviewer_session=reviewer.session, report=report))
 
+    def review_moot(self, time: float, task: int, reviewer: Reviewer, report: str) -> "Worker":
+        """A report on work no longer in review, its task released or its review settled meanwhile: the worker is left as it is, and the report only ends the reviewer's session."""
+        return self.with_event(WorkerReviewed(environment_id=self.environment_id, time=time, worker=self.mention(), task=task, reviewer=reviewer.id, reviewer_session=reviewer.session, report=report))
+
     def review_undecided(self, time: float, task: int, reviewer: Reviewer, report: str) -> "Worker":
         return self.reviewed(time, task, reviewer, report).with_event(WorkerReviewUndecided(environment_id=self.environment_id, time=time, worker=self.mention(), ref=self.mention().ref(), outcome=f"{self.mention().title()}, its review left for you to decide", task=task, reviewer=reviewer.id, report=report))
 
