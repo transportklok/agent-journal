@@ -20,7 +20,7 @@ from journal.support.time_source import TimeSource
 
 
 class ReviewCommand(Command):
-    """journal review "<report>": a reviewer's one report on the worker's work it reviews, one line per point, passed, short with why, or undecided with why. With every point passed it signs the work off, which merges it and sends the worker on to its next queued task; a point short goes back to the worker with the reason; a point undecided or not named leaves the work to the agent that sent the worker. It is in the chat, shown point by point in the reviewer pane, and ends the reviewer's session."""
+    """journal review "<report>": a reviewer's one report on the worker's work it reviews, one line per point, passed, short with why, or undecided with why. With every point passed it signs the work off, which merges it and sends the worker on to its next queued task; a point short goes back to the worker with the reason; a point undecided or not named leaves the work to the agent that sent the worker. It is in the chat, shown point by point in the reviewer pane, and ends the reviewer's session. A worker that holds no task any more, released or stopped while it was reviewed, has nothing to record: the report ends the reviewer unposted, so a reviewer cannot post it again and again (26 Dec: worker 12300, 120 identical reports in 15 minutes)."""
 
     noun = "review"
     default_verb = "record"
@@ -36,6 +36,10 @@ class ReviewCommand(Command):
         reviewer = self.reviewers.find(caller.reviewer_number)
         worker = self.workers.find(self.links.worker(reviewer).id)
         task = self.tasks.last_task_id(Ref.build(worker))
+        if not task:
+            self.workers.save(worker.reviewed(self.time_source.moment().timestamp(), task, reviewer, args.report), caller.actor)
+            print(f"worker {worker.id} holds no task any more, so there is no review to record; your session ends now")
+            return 0
         report = ReviewReport(args.report)
         self.messages.save(Message(environment_id=worker.environment_id, author=Author.AGENT, text=f"{reviewer.name} reports: worker {worker.id}, {worker.name}, on task {task}: {args.report}", data={"kind": Message.REPORT, "worker": reviewer.name, "reviewer_id": reviewer.id}), caller.actor)
         outcome = self.undecided(reviewer, worker, task, report, caller.actor) if report.is_undecided(len(self.tasks.find(task).points())) else self.decided(reviewer, worker, task, report, caller.actor)

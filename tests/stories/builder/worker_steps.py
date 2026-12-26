@@ -19,6 +19,8 @@ from journal.repositories.test_turns import TestTurns
 from journal.repositories.scope import Scope
 from journal.repositories.workers import Workers
 from journal.support.actor import Actor
+from journal.models.support.ref import Ref
+from journal.repositories.tasks import WORKERS, Tasks
 
 from journal.repositories.reviewers import Reviewers
 from journal.repositories.verifiers import Verifiers
@@ -93,6 +95,11 @@ class WorkerSteps:
         with self.app.container.get(Scope).environment(1):
             runner.close(read, "the parser is done", Actor.system())
         return happened
+
+    def worker_loses_its_task(self, agent: StoryAgent) -> StepResult:
+        with self.app.container.get(Scope).environment(1):
+            self.app.container.get(Tasks).release(Ref(WORKERS, agent.number), Actor.system())
+        return self.observed(f"the {agent.role} holds no task any more", None, None)
 
     def worker_belongs_to_another_session(self, agent: StoryAgent) -> StepResult:
         with self.app.container.get(Scope).environment(1):
