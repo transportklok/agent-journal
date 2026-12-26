@@ -20,7 +20,7 @@ AGENT_REQUIRED = "no agent runs this: only an agent's own session can"
 
 @dataclass(frozen=True)
 class Caller:
-    """Where a command runs and who runs it: the user, an agent by its session and provider, an agent's shell that names no session, a plugin by its name, a worker, a verifier or a reviewer by its number, its session when its program names one, and its provider, or a subagent of any of these; its role says which helper runs it, the main agent's role standing for the main agent, the user and a plugin alike, and its session role the role of the agent whose session it runs in, a subagent's being its parent's."""
+    """Where a command runs and who runs it: the user, an agent by its session and provider, an agent's shell that names no session, a plugin by its name, a worker, a verifier or a reviewer by its number, its session when its program names one, and its provider, or a subagent of any of these, each with the folder its shell stands in; its role says which helper runs it, the main agent's role standing for the main agent, the user and a plugin alike, and its session role the role of the agent whose session it runs in, a subagent's being its parent's."""
 
     environment: str
     session: str | None = None
@@ -32,6 +32,7 @@ class Caller:
     subagent: bool = False
     subagent_session: str = ""
     agent_row: Agent | None = None
+    folder: str = ""
 
     def holder_ref(self) -> Ref | None:
         if self.is_worker():

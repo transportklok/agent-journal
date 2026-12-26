@@ -1,4 +1,5 @@
 from argparse import Namespace
+from pathlib import Path
 
 from journal.features.plugins.support.plugin_health import PluginHealth
 from journal.support.rejection import Rejection
@@ -74,20 +75,26 @@ class PluginCommand(Command):
             print(f"{p.name:<20} {'on' if p.enabled else 'off':<4} {p.manifest.version}" + (f"  last fault at {p.last_fault_at:%Y-%m-%d %H:%M}: {p.last_fault}" if p.last_fault_at else "") + (f"  waits for journal {p.wait_target}" if p.wait_target else "") + (f"  ignored manifest keys: {', '.join(p.manifest.ignored)}" if p.manifest.ignored else ""))
         return 0
 
+    @staticmethod
+    def source(source: str, caller: Caller) -> str:
+        folder = Path(caller.folder, source)
+        return str(folder.resolve()) if caller.folder and not Path(source).is_absolute() and folder.is_dir() else source
+
     def install(self, args: Namespace, caller: Caller) -> int:
-        print(self.description(self.installing.preview(args.source)))
+        print(self.description(self.installing.preview(source := self.source(args.source, caller))))
         if not args.yes:
-            print(f"nothing installed yet: journal plugin install {args.source} --yes")
+            print(f"nothing installed yet: journal plugin install {source} --yes")
             return 0
-        plugin = self.installing.install(args.source, caller.environment, caller.actor)
+        plugin = self.installing.install(source, caller.environment, caller.actor)
         print(f"installed {plugin.name}, on")
         for name in sorted(self.aliases.skipped(plugin)):
             print(f"skipped its alias {name}: the name is taken")
         return 0
 
     def propose(self, args: Namespace, caller: Caller) -> int:
-        preview = self.installing.preview(args.source)
-        self.announcer.announce(PluginProposed(environment_id=self.scope.id, plugin=preview.name, explanation=args.why, detail=self.description(preview), command=f"journal plugin install {args.source} --yes", actor=caller.actor))
+        source = self.source(args.source, caller)
+        preview = self.installing.preview(source)
+        self.announcer.announce(PluginProposed(environment_id=self.scope.id, plugin=preview.name, explanation=args.why, detail=self.description(preview), command=f"journal plugin install {source} --yes", actor=caller.actor))
         print(f"proposed {preview.name}: the user installs it if they want it")
         return 0
 
