@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from journal.events.agent.session_started import SessionStarted
 from journal.features.memory.support.closed_rows import ClosedRows
 from journal.models.memory import Memory
+from journal.models.rule import Rule
 from journal.repositories.agents import Agents
 from journal.repositories.command_outputs import CommandOutputs
 from journal.repositories.memories import Memories
@@ -40,7 +41,7 @@ class StartLines:
         return peer.update_time.astimezone().strftime("%H:%M") if peer else ""
 
     def rules_numbered(self) -> str:
-        return self.numbered(r.text for r in self.rules.all())
+        return Rule.listing(self.rules.all())
 
     def memories_weighed(self) -> str:
         return "; ".join(self.memory_line(memory) for memory in self.memories.shown())

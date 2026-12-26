@@ -3083,3 +3083,16 @@ def test_the_newest_models_are_ranked_so_the_gate_judges_them_and_strongest_pick
     assert allowed.strongest("codex", "journal-senior") == "gpt-6.3-astra", "6.3 astra outranks 6.2 astra and 6.2 sol"
     assert allowed.clamped("codex", "journal-medior", "gpt-6.3-astra")[0] == "gpt-6.2-astra", "6.3 astra is judged and comes down to 6.2 astra"
     assert allowed.clamped("codex", "journal-medior", "gpt-6.2-astra") == ("gpt-6.2-astra", ""), "an allowed 6.2 astra is left alone"
+
+
+def test_the_start_block_names_every_rule_newest_first_by_its_number_and_first_sentence():
+    """26 Dec: the full texts of 93 rules ran to 38,000 characters and the start block holds 3,000, so only the first 7 reached an agent and the user had to repeat newer rulings; each rule now takes one sentence, under its own number."""
+    from types import SimpleNamespace
+    from journal.features.briefing.support.start_lines import StartLines
+    from journal.models.rule import RULE_LINE_CHARACTERS, Rule
+    lines = StartLines.__new__(StartLines)
+    lines.rules = SimpleNamespace(all=lambda: [Rule(text="Always test. Then ship.").with_(id=3), Rule(text="Never put two cards on one page. Ever.").with_(id=101), Rule(text="x" * 400).with_(id=50)])
+    shown = lines.rules_numbered()
+    assert shown.startswith("101. Never put two cards on one page.; 50. "), shown
+    assert shown.endswith("; 3. Always test."), shown
+    assert f"50. {'x' * (RULE_LINE_CHARACTERS - 1)}…" in shown, shown

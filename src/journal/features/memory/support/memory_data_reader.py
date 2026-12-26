@@ -19,6 +19,9 @@ from journal.features.memory.memory_options import MemoryOptions
 from journal.support.time_source import TimeSource
 
 
+from journal.models.rule import Rule
+
+
 class MemoryDataReader:
     """Reads the memory feature's part of the feature data for an agent, each fact the first time a listener asks for it, with the fields MemoryData names."""
 
@@ -41,6 +44,7 @@ class MemoryDataReader:
             "shown_count": lambda: self.weighted.shown_count(self.owners.agent_owner(agent)),
             "shown": lambda: tuple(f"{memory.id} (weight {memory.weight}) {memory.text}" for memory in self.weighted.shown(self.owners.agent_owner(agent))),
             "repeating": lambda: tuple(RepeatingReminder(r.row_id, r.text, r.every_minutes, r.every_tool_uses, r.said_at, r.said_tool_use) for r in self.reminders.repeating()),
+            "rules": lambda: Rule.listing(self.rules.all()),
             "timed": lambda: tuple(TimedReminder(r.row_id, r.text, r.due_at.timestamp()) for r in self.reminders.timed()),
         }, lambda: self.scope.environment(agent.environment_id), self.stages)
         return facts

@@ -1663,7 +1663,7 @@ briefing.look_before_the_first_write  [briefing]  run `journal environment overv
 briefing.memories_here  [briefing]  your memories, heaviest first: {{rows|cap=3000}}
 briefing.overview_before_anything  [briefing]  after the compaction, run `journal environment overview` first
 briefing.reminders_here  [briefing]  reminders: {{rows|cap=3000}}
-briefing.rules_in_force  [briefing]  {{count}} rules in force: {{rows|cap=3000}}
+briefing.rules_in_force  [briefing]  {{count}} rules in force, newest first, each by its number and first sentence; read one whole with `journal rule read <n>` before work it touches: {{rows|cap=16000}}
 briefing.runs_interrupted  [briefing]  the restart stopped these background runs: {{rows|cap=1500}}. rerun what you still need
 briefing.session_folder_gone  [briefing]  {{launch_folder}} of {{env}} is gone: no lines or messages reach you. tell the user; restart from the root
 briefing.session_in_another_folder  [briefing]  this session is in {{folder|cap=16}} but {{env}} launched in {{launch_folder}}: restart from there with `journal`
@@ -1714,6 +1714,7 @@ memory.memory_for_this_moment  [memory]  {{noun}} {{n}} applies now: `journal {{
 memory.memory_whispered_back  [memory]  {{noun}} {{n}} is about this and not in your context: `journal {{noun}} read {{n}}`
 memory.reminder_due  [memory]  reminder {{n}} is due: {{text|cap=600}}
 memory.reminder_repeated  [memory]  reminder {{n}}, again: {{text|cap=600}}
+memory.rules_shown_at_clock_in  [memory]  the project's rules, newest first, each by its number and first sentence; read one whole with `journal rule read <n>` before work it touches: {{rules|cap=16000}}
 memory.stopped_at_mark  [memory]  stop held at {{percent}}% of context: `journal memory weigh <numbers> <weights>` or `journal memory skip "<why>"`
 memory.write_held_until_decided  [memory]  writes wait until you weigh your memories: `journal memory weigh <numbers> <weights>` or `journal memory skip "<why>"`
 messages.answer_before_anything_else  [messages]  answer or react to message {{messages|cap=73}} before you go on
