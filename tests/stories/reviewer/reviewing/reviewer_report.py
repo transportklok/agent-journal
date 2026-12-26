@@ -4,6 +4,7 @@ from journal.features.reviewing.reviewing_nudges import ReviewingNudges
 from journal.features.reviewing.states.reviewing import Reviewing
 from journal.features.workers.workers_nudges import WorkersNudges
 from journal.features.workers.workers_options import ORCHESTRATOR_MODE
+from journal.models.reviewer_state import ReviewerState
 from journal.models.task_state import TaskState
 from journal.models.worker_state import WorkerState
 from journal.support.agent_role import AgentRole
@@ -54,4 +55,15 @@ def test_a_report_on_a_worker_with_proofs_on_two_tasks_judges_the_task_it_review
     result.expect_command_passed()
     story.expect_worker(story.agents.workers.first(), state=WorkerState.DISPATCHED)
     story.expect_task(story.tasks.queued, state=TaskState.OPEN)
+    story.expect_stack(story.agents.subject, Void, Reviewing, Ended)
+
+
+@story(ReviewerAtWork, mode=ORCHESTRATOR_MODE, subject=AgentRole.REVIEWER)
+def test_a_report_on_a_worker_that_lost_its_task_meanwhile_ends_the_reviewer_unposted(story):
+    """26 Dec: worker 12300 lost its task while reviewer 11946 judged it; each report was posted, then refused with "no tasks row 0", and the reviewer posted it 120 times in 15 minutes."""
+    story.worker_loses_its_task(story.agents.workers.first())
+    result = story.agent_runs(story.agents.subject, "review record '1 short: the verdict is due at 14:00Z.'")
+    result.expect_command_passed()
+    story.expect_row("reviewers", story.agents.subject.number, {"state": ReviewerState.REVIEWED})
+    story.expect_no_message_containing("reports: worker")
     story.expect_stack(story.agents.subject, Void, Reviewing, Ended)

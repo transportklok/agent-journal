@@ -194,6 +194,11 @@ class StoryChecks:
     def expect_message(self, n: int, **fields) -> None:
         self.expect_row("messages", n, fields)
 
+    def expect_no_message_containing(self, part: str) -> None:
+        rows = get_answer(self.app, "/journal/messages", MAIN)[1]["rows"]
+        held = [row["text"] for row in rows if part in (row.get("text") or "")]
+        assert not held, f"a message holds {part!r}: {held[0]}"
+
     def expect_message_buttons(self, n: int, buttons: list[dict]) -> None:
         shown = self.api_row("messages", n).get("data", {}).get("buttons", [])
         assert shown == buttons, f"message {n} carries the buttons {shown}, not {buttons}"
