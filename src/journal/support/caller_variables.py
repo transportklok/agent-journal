@@ -1,5 +1,5 @@
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from journal.support.actor import Actor
 from journal.support.actor_type import ActorType
@@ -21,6 +21,7 @@ class CallerVariables:
     verifier: int | None = None
     actor_token: str | None = None
     reviewer: int | None = None
+    folder: str = ""
 
     @classmethod
     def read(cls, environ: Mapping[str, str], provider: str, session_variables: tuple[str, ...], markers: tuple[str, ...]) -> "CallerVariables":
@@ -29,19 +30,22 @@ class CallerVariables:
         actor = set_variables.get(ACTOR, "")
         return cls(set_variables.get("JOURNAL_ENV", "main"), provider, any(name in set_variables for name in (*markers, AGENT_SHELL)), session,
                    set_variables.get("JOURNAL_PLUGIN"), set_variables.get("JOURNAL_PLUGIN_TOKEN"), Actor.stamp_number(actor, ActorType.WORKER), set_variables.get("JOURNAL_LAUNCH"),
-                   Actor.stamp_number(actor, ActorType.VERIFIER), set_variables.get(ACTOR_TOKEN), Actor.stamp_number(actor, ActorType.REVIEWER))
+                   Actor.stamp_number(actor, ActorType.VERIFIER), set_variables.get(ACTOR_TOKEN), Actor.stamp_number(actor, ActorType.REVIEWER), set_variables.get("PWD", ""))
 
     @classmethod
     def parsed(cls, body: dict, provider: str) -> "CallerVariables":
         fields = {key: value for key, value in body.items() if value not in ("", None)}
         return cls(fields.get("env", "main"), fields.get("provider", provider), bool(fields.get("agent")), fields.get("session"), fields.get("plugin"), fields.get("token"), fields.get("worker"), fields.get("launch"),
-                   fields.get("verifier"), fields.get("actor_token"), fields.get("reviewer"))
+                   fields.get("verifier"), fields.get("actor_token"), fields.get("reviewer"), fields.get("folder", ""))
 
     def body(self) -> dict:
         return {"env": self.environment, "provider": self.provider, "agent": self.agent_shell, "session": self.session, "plugin": self.plugin, "token": self.token, "worker": self.worker, "launch": self.launch,
-                "verifier": self.verifier, "actor_token": self.actor_token, "reviewer": self.reviewer}
+                "verifier": self.verifier, "actor_token": self.actor_token, "reviewer": self.reviewer, "folder": self.folder}
 
     def caller(self) -> Caller:
+        return replace(self.identified(), folder=self.folder)
+
+    def identified(self) -> Caller:
         if self.plugin is not None:
             return Caller.plugin(self.environment, self.plugin)
         if self.worker is not None:
