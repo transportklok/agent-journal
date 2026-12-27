@@ -3006,6 +3006,31 @@ def test_a_wake_line_given_up_on_leaves_the_idle_agent_resting_so_the_next_line_
     assert transmitted[-1].get("line") == "[journal] the second message", transmitted
 
 
+def test_an_agent_counted_as_working_whose_terminal_stood_still_a_minute_is_typed_its_held_line(app: App, monkeypatch):
+    """27 Dec: the orchestrator's turn ended without a turn-end hook the journal heard, so it stayed counted as working and a
+    reviewed worker's line was held 15 to 27 minutes, until someone typed into it; a terminal still drawing is left alone."""
+    from journal.supervisor_link import IDLE_SCREEN_SECONDS, SupervisorLink
+    from journal.support.typed_lines import TypedLines
+    transmitted = []
+    monkeypatch.setattr(SupervisorLink, "_send", lambda self, environment_id, verb, fields: transmitted.append(fields))
+    link, typed, clock = app.container.get(SupervisorLink), app.container.get(TypedLines), app.container.get(TimeSource)
+    now = clock.seconds()
+    typed.work(1)
+    link.type(1, "worker 7 left undecided")
+    printed_at = {"moment": now - IDLE_SCREEN_SECONDS + 1}
+    monkeypatch.setattr(SupervisorLink, "last_screen_change", lambda self, environment_id: printed_at["moment"])
+    link.silence(1, IDLE_SCREEN_SECONDS)
+    assert not transmitted, "a terminal that drew within the minute may be in a long tool call: the line waits for its hooks"
+    printed_at["moment"] = 0.0
+    link.silence(1, IDLE_SCREEN_SECONDS)
+    assert not transmitted, "with no screen to read, stillness is unknown and the line waits"
+    printed_at["moment"] = now - IDLE_SCREEN_SECONDS
+    link.silence(1, IDLE_SCREEN_SECONDS - 1)
+    assert not transmitted, "an agent whose hooks came within the minute is not idle"
+    link.silence(1, IDLE_SCREEN_SECONDS)
+    assert [fields.get("line") for fields in transmitted] == ["[journal] worker 7 left undecided"], transmitted
+
+
 def message_wait_interrupt(app: App, monkeypatch, using_tools: bool):
     from types import SimpleNamespace
     from journal.supervisor_link import SupervisorLink
