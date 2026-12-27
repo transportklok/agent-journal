@@ -25,6 +25,8 @@ ERASE_MARGIN_LINES = 2
 # how long the journal waits before it restarts, so the command that asked for the restart finishes its answer first
 RESTART_DELAY_SECONDS = 2.0
 AGENT, JOURNAL, SUPERVISOR = "agent", "journal", "supervisor"
+# a terminal that printed nothing this long, with its agent silent as long, sits idle at its prompt even when no turn-end hook said so
+IDLE_SCREEN_SECONDS = 60.0
 
 
 class SupervisorLink:
@@ -62,10 +64,17 @@ class SupervisorLink:
         self.typed.refuse_stop(environment_id)
 
     def silence(self, environment_id: int, seconds: float) -> None:
-        if self.typed.is_stop_refused(environment_id) and seconds >= self.settings.integer(FOREGROUND_OPTION):
+        if self.typed.is_stop_refused(environment_id) and seconds >= self.settings.integer(FOREGROUND_OPTION) or self.is_idle_while_working(environment_id, seconds):
             self.resting(environment_id)
         if not self.typed.is_working(environment_id):
             self.release(environment_id)
+
+    def is_idle_while_working(self, environment_id: int, seconds: float) -> bool:
+        """An agent counted as working whose terminal and hooks have both been still a minute, with no typed line awaiting its prompt, sits idle: its turn ended without a turn-end hook, cut by an Escape or a hook that timed out, and every line held for it would wait for a stop that never comes (27 Dec: the orchestrator idled 15 to 27 minutes with reviewed workers waiting, until someone typed into it)."""
+        if not self.typed.is_working(environment_id) or self.typed.is_waiting(environment_id) or seconds < IDLE_SCREEN_SECONDS:
+            return False
+        printed_at = self.last_screen_change(environment_id)
+        return printed_at > 0 and self.time_source.seconds() - printed_at >= IDLE_SCREEN_SECONDS
 
     def resting(self, environment_id: int) -> None:
         self.typed.rest(environment_id)
