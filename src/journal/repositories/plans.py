@@ -24,6 +24,7 @@ TESTING_LINK = "testing"
 # the title of the testing template that runs a plan's tests only at the end of each phase
 PHASE_END_TESTS_TITLE = "Tests at each phase end"
 from journal.models.support.ref import Ref
+from journal.support.listener_queue import ListenerQueue
 from journal.support.time_source import TimeSource
 
 
@@ -37,9 +38,9 @@ class Plans(ScopedRepository[Plan]):
 
     model = Plan
 
-    def __init__(self, connection: Connection, bus: Bus, scope: Scope, links: Links, tasks: Tasks, phases: Phases, workers: Workers, templates: Templates, time_source: TimeSource) -> None:
+    def __init__(self, connection: Connection, bus: Bus, scope: Scope, links: Links, tasks: Tasks, phases: Phases, workers: Workers, templates: Templates, time_source: TimeSource, deferred: ListenerQueue) -> None:
         super().__init__(connection, bus, scope, time_source)
-        self.links, self.tasks, self.phases, self.workers, self.templates = links, tasks, phases, workers, templates
+        self.links, self.tasks, self.phases, self.workers, self.templates, self.deferred = links, tasks, phases, workers, templates, deferred
 
     def user_approved(self, plan: Plan, actor: Actor, comment_id: int | None = None) -> Plan:
         return self.approval(plan, actor, lambda time: plan.user_approved(time, comment_id))
@@ -329,8 +330,9 @@ class Plans(ScopedRepository[Plan]):
             return self.opened(plan, actor)
         following = task.plan_started(time, plan.row_id)
         self.tasks.assign_holder(following, holder, actor)
-        started = self.save(plan.started(task, time.timestamp()), actor)
-        self.tasks.save(following, actor)
+        with self.deferred.held():
+            started = self.save(plan.started(task, time.timestamp()), actor)
+            self.tasks.save(following, actor)
         return started
 
     def opened(self, plan: Plan, actor: Actor) -> Plan:

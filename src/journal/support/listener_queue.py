@@ -1,4 +1,5 @@
 import contextvars
+from contextlib import contextmanager
 import queue
 import sys
 import threading
@@ -19,13 +20,32 @@ class ListenerQueue:
         self._queue: queue.Queue = queue.Queue()
         self._thread: threading.Thread | None = None
         self.skipped = 0
+        self.local = threading.local()
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._work, name="deferred", daemon=True)
         self._thread.start()
 
     def add(self, work: Callable[[], object]) -> None:
-        self._queue.put(lambda context=contextvars.copy_context(): context.run(work))
+        piece = lambda context=contextvars.copy_context(): context.run(work)
+        if getattr(self.local, "depth", 0):
+            self.local.held.append(piece)
+            return
+        self._queue.put(piece)
+
+    @contextmanager
+    def held(self):
+        """Work added on this thread inside it is queued together, in order, once it ends, so the deferred thread never runs between the writes of one change."""
+        if not getattr(self.local, "depth", 0):
+            self.local.held = []
+        self.local.depth = getattr(self.local, "depth", 0) + 1
+        try:
+            yield
+        finally:
+            self.local.depth -= 1
+            if not self.local.depth:
+                for piece in self.local.held:
+                    self._queue.put(piece)
 
     def add_bounded(self, work: Callable[[], object], subject: str) -> None:
         if self.depth() < self.QUEUE_WARNING_ITEMS:
