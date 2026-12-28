@@ -18,7 +18,7 @@ class WorkerAssigner:
 
     def assigned(self, row: Worker) -> None:
         if row.is_dispatched() and self.is_on_started_task(row):
-            self.workers.save(row.ready(self.time_source.seconds()), Actor.system())
+            self.workers.save(row.session_ready(self.time_source.seconds()), Actor.system())
         elif row.state == WorkerState.READY:
             self.assign(row)
 

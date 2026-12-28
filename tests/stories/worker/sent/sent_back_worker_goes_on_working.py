@@ -15,7 +15,8 @@ def test_a_worker_sent_back_after_its_clock_out_runs_a_shell_command_at_once(sto
     story.agent_resumes_the_session(story.agents.subject)
     result = story.agent_runs_in_the_shell(story.agents.subject, "docker ps")
     result.expect_allowed()
-    story.expect_worker(story.agents.workers.first(), state=WorkerState.DISPATCHED)
+    # task 12508 (#220): a worker sent back on the task its clock-in started is shown as clocked in once its session starts
+    story.expect_worker(story.agents.workers.first(), state=WorkerState.READY)
     story.expect_task(story.tasks.briefed, state=TaskState.STARTED)
     story.expect_stack(story.agents.subject, Void, WorkingTask)
 

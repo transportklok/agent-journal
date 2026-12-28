@@ -63,6 +63,8 @@ CLOCK_OUT_CONTINUES = "clock-out goes on in the journal"
 JOB_MOVE = "sent a job"
 JOB_STARTS = ("dispatched", JOB_MOVE)
 QUEUE_MOVE = "moved on to task"
+# a clock-in, and a worker sent a job on the task its clock-in started shown as clocked in once its session starts, which still clocks in
+CLOCK_IN_MOVE, SESSION_READY_MOVE = "clocked in", "shown as clocked in at its session start"
 
 
 @dataclass(frozen=True)
@@ -171,7 +173,15 @@ class Worker(Helper):
         return self.with_event(WorkerQueueDrained(environment_id=self.environment_id, time=time, worker=self.mention(), tasks=f"tasks {', '.join(map(str, task_ids))} are open again"))
 
     def ready(self, time: float) -> "Worker":
-        return self.contacted(time).moved("clocked in", time).with_(state=WorkerState.READY).with_event(WorkerReady(environment_id=self.environment_id, time=time, worker=self.mention()))
+        return self.contacted(time).moved(CLOCK_IN_MOVE, time).with_(state=WorkerState.READY).with_event(WorkerReady(environment_id=self.environment_id, time=time, worker=self.mention()))
+
+    def session_ready(self, time: float) -> "Worker":
+        """Shown as clocked in once its session starts on the task its clock-in started, its own clock-in still to come."""
+        return self.ready(time).moved(SESSION_READY_MOVE, time)
+
+    def awaits_its_clock_in(self) -> bool:
+        """Whether it was shown as clocked in at its session start and has not clocked in since."""
+        return self.state == WorkerState.READY and self.moves.latest((CLOCK_IN_MOVE, SESSION_READY_MOVE)) == SESSION_READY_MOVE
 
     def delivered(self, time: float) -> "Worker":
         return self.contacted(time).moved(DELIVERY_MOVE, time).with_(state=WorkerState.DELIVERED).with_event(WorkerDelivered(environment_id=self.environment_id, time=time, worker=self.mention(), ref=self.mention().ref(), outcome=f"{self.mention().title()}, clocked out"))

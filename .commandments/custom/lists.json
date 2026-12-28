@@ -548,7 +548,7 @@
         "approved with a comment: read message",
         "are still out and nothing waits to be checked",
         "ask only what you cannot tell, with journal dump ask",
-        "ask the agent that sent you to dispatch the job again with `journal worker dispatch --worktree`, and write nothing here",
+        "ask the agent that sent you to dispatch the job again with a worktree, and write nothing here",
         "ask the user to let helpers have it",
         "ask the user to release it",
         "ask with `journal question ask \"<one line>\" --options \"a\" \"b\"`, not your own question tool",
