@@ -3301,6 +3301,24 @@ def test_work_that_may_be_left_undone_is_skipped_once_the_deferred_work_is_far_b
     assert deferred.depth() == ListenerQueue.QUEUE_WARNING_ITEMS + 1, "the journal's own work is always added"
 
 
+def test_work_added_while_the_queue_is_held_is_queued_together_in_order_once_the_hold_ends(tmp_path):
+    from journal.config import Config
+    from journal.support.fault_log import FaultLog
+    from journal.support.listener_queue import ListenerQueue
+    deferred, ran = ListenerQueue(FaultLog(Config(tmp_path))), []
+    with deferred.held():
+        deferred.add(lambda: ran.append(1))
+        with deferred.held():
+            deferred.add(lambda: ran.append(2))
+        assert deferred.depth() == 0, "an inner hold ending queues nothing while the outer one holds"
+        deferred.add(lambda: ran.append(3))
+    assert deferred.depth() == 3, "the held work is queued once the outermost hold ends"
+    deferred.drain()
+    assert ran == [1, 2, 3]
+    deferred.add(lambda: ran.append(4))
+    assert deferred.depth() == 1, "work added after the hold is queued at once"
+
+
 def test_a_merge_result_reaches_its_plugins_however_far_the_deferred_work_is_behind(tmp_path):
     from types import SimpleNamespace
     from journal.config import Config
