@@ -49,6 +49,7 @@ from journal.features.workers.jobs.auto_dispatch import AutoDispatch
 from journal.features.workers.listeners.queue_handoff_at_review import QueueHandoffAtReview
 from journal.features.workers.jobs.removed_worktree_cleanup import RemovedWorktreeCleanup
 from journal.features.workers.jobs.worktree_cleanup import WorktreeCleanup
+from journal.features.workers.jobs.carry_refresh import CarryRefresh
 from journal.support.option import USER, Option
 from journal.support.option_scope import OptionScope
 from journal.support.lockout_option import LOCKOUT_OPTION
@@ -79,6 +80,7 @@ from journal.features.workers.listeners.open_work_wait_record import OpenWorkWai
 from journal.features.workers.listeners.worker_merge_card import WorkerMergeCard
 from journal.features.workers.listeners.worker_started_card import WorkerStartedCard
 from journal.features.workers.listeners.worker_merge_refusal_card import WorkerMergeRefusalCard
+from journal.features.workers.listeners.carry_refusal_card import CarryRefusalCard
 from journal.features.workers.listeners.dispatch_refusal_cards import DispatchRefusalCards
 from journal.features.workers.listeners.silent_worker_record import SilentWorkerRecord
 from journal.features.workers.listeners.unfinished_clock_out import UnfinishedClockOut
@@ -115,10 +117,10 @@ class Workers(Feature[WorkersData]):
     states = (Orchestrating, Soloing, OrchestratingPlan, Delegating, WorkingTask, Researching)
     commands = (WorkerCommand, SubagentCommand, TestsCommand, ModeCommand, CarryCommand)
     seeds = (WorkersSeed, SubagentsSeed, TestTurnsResume)
-    jobs = (WorkerWatch, WorkerMemoryWatch, RemovedWorktreeCleanup, WorktreeCleanup, AutoDispatch)
+    jobs = (WorkerWatch, WorkerMemoryWatch, RemovedWorktreeCleanup, WorktreeCleanup, AutoDispatch, CarryRefresh)
     process_cards = (WorkerProcessCard, SubagentProcessCard, TestRunProcessCard)
     answer_listeners = ((SilentWorkerRecord, Blocking.ANSWER), (WorkerAssignment, Blocking.NEXT_DECISION), (WorkerSessionAssignment, Blocking.NEXT_DECISION), (DispatcherSessionFollow, Blocking.NEXT_DECISION), (WorkerTaskChanges, Blocking.NEXT_DECISION))
-    listeners = (QueueHandoffAtReview, WorkerProgressRecord, MergedTestRunStop, SubagentRecord, SubagentCards, WorkerCards, TestRunCard, WorkerMomentCards, WorkerMergeCard, WorkerStartedCard, LimitResumes, QueueTurnResumes, MergedLinesRecord, CommittedLinesRecord, FirstReportRecord, OpenWorkWaitRecord, WorkerMergeRefusalCard, DispatchRefusalCards, UnfinishedClockOut, ShortfallReturn, MergeClashReturn, BranchClashCheck, TaskTouch, WorkerBriefRecord, WorkerBriefBinding, WorkerNoteRecord, WorkerTurnRecord, SubagentTurnRecord, SubagentMessageRecord, TestRunRecord, TestTurnRelease, TestTurnTaskRelease, LoadRecord, LoadTickRecord, ModelFitRecord, WaitRecord, FitnessRecord, MeasureLineRecord)
+    listeners = (QueueHandoffAtReview, WorkerProgressRecord, MergedTestRunStop, SubagentRecord, SubagentCards, WorkerCards, TestRunCard, WorkerMomentCards, WorkerMergeCard, WorkerStartedCard, LimitResumes, QueueTurnResumes, MergedLinesRecord, CommittedLinesRecord, FirstReportRecord, OpenWorkWaitRecord, WorkerMergeRefusalCard, CarryRefusalCard, DispatchRefusalCards, UnfinishedClockOut, ShortfallReturn, MergeClashReturn, BranchClashCheck, TaskTouch, WorkerBriefRecord, WorkerBriefBinding, WorkerNoteRecord, WorkerTurnRecord, SubagentTurnRecord, SubagentMessageRecord, TestRunRecord, TestTurnRelease, TestTurnTaskRelease, LoadRecord, LoadTickRecord, ModelFitRecord, WaitRecord, FitnessRecord, MeasureLineRecord)
     data = (WorkersDataReader,)
     helper_data = {AgentRole.WORKER: (SessionWorkersReader,)}
     helper_commands = {AgentRole.WORKER: (WorkerPeerCommand, ArrivalCommand, DepartureCommand, ProofCommand, TodoCommand, WorkerTestsCommand, WorkerBuildCommand)}

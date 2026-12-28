@@ -570,3 +570,64 @@ def test_a_carry_ref_apart_from_origin_names_the_commits_that_keep_every_merge_f
 
     assert held[:7] in refused and "journal carry settle" in refused, "the refusal names the carry-only commits instead of only saying the ref moved"
     assert "moved under its branch" not in refused
+
+
+def test_a_carry_ref_that_cannot_take_in_origin_names_the_files_both_change_and_the_settle_command(tmp_path, carry):
+    """Report 1401: a merge-tree conflict was refused without naming the files, so the orchestrator could not tell why."""
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    unshipped = workspace.carried(carry, "only on the carry ref\n")
+    workspace.origin_committed("only on origin\n")
+
+    refused = carry.refreshed(workspace.checkout)
+
+    assert unshipped in refused and "(both change README.md)" in refused and "journal carry settle" in refused, refused
+
+
+def test_an_origin_that_cannot_be_fetched_is_a_refusal_not_silence(tmp_path, carry):
+    """Report 1401: a failed fetch became an empty answer, read as nothing to report."""
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    git(workspace.checkout, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
+
+    refused = carry.refreshed(workspace.checkout)
+
+    assert refused.startswith("cannot fetch origin/main: "), refused
+
+
+class Announced:
+    """Keeps what is announced instead of dispatching it."""
+
+    def __init__(self) -> None:
+        self.events: list = []
+
+    def announce(self, event) -> list:
+        self.events.append(event)
+        return []
+
+
+def test_the_carry_refresh_job_refreshes_the_carry_ref_without_a_worker_and_hands_over_a_refusal(tmp_path, carry, connection, bus, scope):
+    """Report 1401: a carry ref was refreshed only while a worker rebased, so a repository nobody rebased on fell behind unseen."""
+    from journal.features.workers.jobs.carry_refresh import CarryRefresh
+    from journal.features.workers.support.carry_refusals import CarryRefusals
+    from journal.repositories.environments import Environments
+
+    workspace = Workspace(tmp_path)
+    carry.refreshed(workspace.checkout)
+    environments = Environments(connection, bus, TimeSource())
+    main = environments.ensure("main")
+    with scope.environment(main.row_id):
+        carry.settings.set("workers.carry_merges", True, Actor.user(1))
+    announced = Announced()
+    job = CarryRefresh(Config(workspace.checkout, port=0), CarryRefusals(carry, announced), environments, scope)
+    merged = workspace.origin_committed("merged on origin\n")
+
+    job.tick(0.0)
+
+    assert is_ancestor(workspace.checkout, merged, carry.ref(workspace.checkout)) and announced.events == [], "origin's merge is taken in with no worker rebasing"
+    unshipped = workspace.carried(carry, "only on the carry ref\n")
+    workspace.origin_committed("only on origin\n")
+
+    job.tick(600.0)
+
+    assert len(announced.events) == 1 and unshipped in announced.events[0].refusal and announced.events[0].environment_id == main.row_id

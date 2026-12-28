@@ -8,6 +8,7 @@ from pathlib import Path
 from journal.config import Config
 from journal.events.worker_merging import WorkerMerging
 from journal.features.workers.support.carry_branch import CarryBranch
+from journal.features.workers.support.carry_refusals import CarryRefusals
 from journal.features.workers.support.line_pair import LinePair
 from journal.features.workers.support.merge_clash import MergeClash
 from journal.features.workers.support.worker_repository import PROJECT_FOLDER, WorkerRepository
@@ -53,8 +54,8 @@ CLASHES_BEFORE_GIVING_UP = 5
 class WorkerBranch:
     """A worker's worktree and the branch it commits on: what it left there when it ended, and its commits taken into the branch the project is on, or while carry merges are on into that branch's carry ref, which on a shared journal is the branch of the worker's environment's own worktree, never the main checkout's. A project that holds repositories of its own inside it, ignored by its own, gives the worker a worktree of each one recorded on its row, inside its worktree and on the worker's branch; its commits are taken in from every repository or from none. A rebase that clashes only in folders the settings name as built from the sources takes the project's side of them and builds them again. Untracked files are those the branch adds that lie untracked in the checkout, which git refuses to overwrite, never a clash a rebase could mend; the worktree is moved up to the branch its work merges into, in each repository, by the same rebase a merge makes: after a merge its own commits are in the branch already and drop out, before a job it carries them over what others merged meanwhile; the uncommitted edits the rebase's autostash set aside are put back over it with conflicts, and once the markers are gone they are plain uncommitted edits again and the autostash is dropped; git drops from its list a worktree whose folder is missing, so while a launch's worktree under .claude/worktrees is briefly away nothing is pruned and a worker's clean-up never loses it; the checkout's skills its worktree lacks, the untracked and ignored ones a launch's worktree links, are linked into it and kept out of git; the summary says what a worker that ended without clocking out left: commits waiting on its branch unchecked, never taken in by its end."""
 
-    def __init__(self, config: Config, deferred: ListenerQueue, account: TeamAccount, environments: Environments, settings: SettingRows, carry: CarryBranch) -> None:
-        self.config, self.deferred, self.account, self.environments, self.settings, self.carry = config, deferred, account, environments, settings, carry
+    def __init__(self, config: Config, deferred: ListenerQueue, account: TeamAccount, environments: Environments, settings: SettingRows, carry: CarryBranch, refusals: CarryRefusals) -> None:
+        self.config, self.deferred, self.account, self.environments, self.settings, self.carry, self.refusals = config, deferred, account, environments, settings, carry, refusals
         self.removed_root = config.home / "removed-worktrees"
         # (checkout, branch) pairs found to hold no such branch, so a brief naming one is not fetched for again and again
         self.missing_bases: set[tuple[Path, str]] = set()
@@ -589,9 +590,9 @@ class WorkerBranch:
         autostash_clash = self.autostash_conflicts(repository) if repository.is_present and self.conflicts(repository.worktree) else ""
         if autostash_clash:
             return autostash_clash
-        # a carry ref that cannot take origin in is the orchestrator's to settle at merge, never a clash of the worker's own: the worker is rebased onto origin and its clock-out stands
-        refused = self.carry.refreshed(repository.checkout)
-        onto = self.carry.origin(repository.checkout) if refused else self.into(repository)
+        # a carry ref that cannot take origin in is handed to the orchestrator, never a clash of the worker's own: the worker is rebased onto origin's last fetched tip and its clock-out stands
+        refused = self.refusals.refreshed(repository.checkout, worker.environment_id, worker.dispatcher)
+        onto = self.carry.origin(repository.checkout) if refused and self.carry.is_commit(repository.checkout, self.carry.origin(repository.checkout)) else self.into(repository)
         head = self.git("rev-parse", onto, cwd=repository.checkout).stdout.strip()
         tip = self.tip(repository, worker)
         if tip == head or (not refused and self.carry.is_ancestor(repository.checkout, head, tip)):
