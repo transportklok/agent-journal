@@ -5486,6 +5486,31 @@ def test_a_clashing_carry_ref_refuses_no_worker_whether_or_not_it_has_commits_in
         assert branch.rebased_onto_branch(worker_row(app)) == "", "a worker with commits in mobile is rebased onto origin and not refused: the clash is the orchestrator's to settle at merge"
 
 
+def test_a_refused_carry_take_in_is_handed_to_the_orchestrator_once_for_each_pair_of_tips(app: App, monkeypatch):
+    """Report 1401 (27 Dec): the refusal was dropped at the rebase, and 92 Platform workers inherited a carry commit origin lacked before anyone knew."""
+    from journal.features.workers.support.carry_branch import CarryBranch
+    workspace_made(app, ("platform",))
+    worker, folder, _ = worktree_worker(app, monkeypatch, "the totals in platform")
+    refusal = "refs/journal/carry/main, which cannot take in refs/remotes/origin/main (both change app.php) and holds commits origin lacks: f9bd943 Task 13900: refactor"
+    monkeypatch.setattr(CarryBranch, "refreshed", lambda self, checkout: refusal if checkout.name == "platform" else "")
+    monkeypatch.setattr(CarryBranch, "origin", lambda self, checkout: "HEAD")
+    committed(folder / "platform", "totals.php", "<?php // totals\n")
+    branch = app.container.get(WorkerBranch)
+
+    def cards() -> list:
+        from journal.repositories.messages import Messages
+        app.runtime().deferred.drain()
+        with app.container.get(Scope).environment(MAIN):
+            return [message for message in app.container.get(Messages).all() if str(message.data.get("key", "")).startswith("carry-refused:")]
+
+    with app.container.get(Scope).environment(MAIN):
+        assert branch.rebased_onto_branch(worker_row(app)) == "", "the worker's clock-out still stands"
+    assert len(cards()) == 1 and "f9bd943 Task 13900: refactor" in "\n".join(cards()[0].data["lines"]), "one card names the commit that keeps the carry ref from origin"
+    with app.container.get(Scope).environment(MAIN):
+        assert branch.rebased_onto_branch(worker_row(app)) == ""
+    assert len(cards()) == 1, "the same carry and origin tips are handed over once"
+
+
 @pytest.mark.parametrize("edits", [False, True, "clash"], ids=["no-edits", "one-edit", "clashing-edit"])
 def test_worker_changes_exclude_origin_commits_after_a_fallback_rebase(app: App, monkeypatch, tmp_path, edits):
     root = workspace_made(app, ())

@@ -37,16 +37,16 @@ class CarryBranch:
         return f"{CARRY_REF}/{self.git('rev-parse', '--abbrev-ref', 'HEAD', cwd=checkout).stdout.strip()}"
 
     def refreshed(self, checkout: Path, attempts: int = 3) -> str:
-        """Fast-forward the checkout's branch to origin's and bring the carry ref up to what origin's branch merged, or name the carry-only commits that keep it from origin."""
+        """Fast-forward the checkout's branch to origin's and bring the carry ref up to what origin's branch merged, or say why it could not: origin's branch cannot be fetched, or the carry-only commits that keep it from origin."""
         if not self.is_on():
             return ""
         ref = self.ref(checkout)
-        remote = self.fetched(checkout)
+        remote, unfetched = self.fetch(checkout)
         before = self.rev(checkout, ref)
         if before == ZERO:
             self.moved(checkout, ref, remote or "HEAD", f"start the carry branch at {remote or 'HEAD'}", old=ZERO)
         if not remote:
-            return ""
+            return unfetched
         if self.is_ancestor(checkout, "HEAD", remote):
             self.git("merge", "--ff-only", "-q", remote, cwd=checkout)
         if self.is_ancestor(checkout, remote, ref):
@@ -65,10 +65,20 @@ class CarryBranch:
 
     def fetched(self, checkout: Path) -> str:
         """Origin's copy of the checkout's branch, fetched now, or empty when there is no origin or it cannot be fetched."""
+        return self.fetch(checkout)[0]
+
+    def fetch(self, checkout: Path) -> tuple[str, str]:
+        """Origin's copy of the checkout's branch, fetched now, and why it could not be fetched; both empty for a checkout with no origin."""
         try:
-            return self.remote(checkout)
-        except subprocess.CalledProcessError:
-            return ""
+            return self.remote(checkout), ""
+        except subprocess.CalledProcessError as failure:
+            return "", f"cannot fetch {self.tracked(checkout)}: {((failure.stderr or '').strip().splitlines() or [f'git fetch exited {failure.returncode}'])[-1]}"
+        except subprocess.TimeoutExpired:
+            return "", f"cannot fetch {self.tracked(checkout)}: no answer in {FETCH_TIMEOUT_SECONDS} seconds"
+
+    def tracked(self, checkout: Path) -> str:
+        """origin/<branch> of the checkout's branch."""
+        return self.origin(checkout).removeprefix("refs/remotes/")
 
     def started(self, checkout: Path, ref: str) -> None:
         """Create a missing carry ref at origin's copy of the checkout's branch, else at its HEAD."""
@@ -122,11 +132,18 @@ class CarryBranch:
         """Move a carry ref that cannot merge origin's branch to origin's tip when origin holds every carry-only patch, its old tip kept under the saved refs; else name the carry-only commits origin lacks."""
         unshipped = self.unshipped(checkout, ref, remote)
         if unshipped:
-            return f"{ref}, which cannot take in {remote} and holds commits origin lacks: {'; '.join(unshipped)}; the worker is rebased onto {remote}"
+            clashing = self.conflicts(checkout, ref, remote)
+            both = f" (both change {', '.join(clashing)})" if clashing else ""
+            return f"{ref}, which cannot take in {remote}{both} and holds commits origin lacks: {'; '.join(unshipped)}; workers are rebased onto {remote} meanwhile; deliver each, or settle each that origin holds in another form with journal carry settle"
         tip = self.git("rev-parse", ref, cwd=checkout).stdout.strip()
         self.moved(checkout, f"{SAVED_REF}/{ref.removeprefix(CARRY_REF + '/')}/{tip}", tip, f"keep {ref} before it moves to {remote}")
         moved = self.git("update-ref", "--create-reflog", "-m", f"move to {remote}, which holds every carry-only patch", ref, remote, tip, cwd=checkout)
         return "" if moved.returncode == 0 else f"{ref}, which moved while it was being moved to {remote}"
+
+    def conflicts(self, checkout: Path, ref: str, remote: str) -> list[str]:
+        """The files ref and remote both change so that git cannot merge them."""
+        tree = self.git("merge-tree", "--write-tree", "--name-only", "--no-messages", ref, remote, cwd=checkout)
+        return list(dict.fromkeys(tree.stdout.splitlines()[1:])) if tree.returncode == 1 else []
 
     def unshipped(self, checkout: Path, ref: str, remote: str) -> list[str]:
         """The commits of ref beyond remote whose work origin lacks and that are not settled, each as its sha and subject; none when their work landed on origin."""
