@@ -4,7 +4,10 @@ from journal.app import App
 from journal.config import Config
 from journal.features.workers.support.worker_runner import WorkerRunner
 from journal.features.workers.support.worktree_save import WorktreeSave
+from journal.features.workers.workers_options import WorkersOptions
 from journal.models.worker import Worker
+from journal.repositories.setting_rows import SettingRows
+from journal.support.actor import Actor
 from journal.support.worktree_refs import SAVED_REF, TIPS_REF
 from tests.test_carry_branch import Workspace, git
 
@@ -159,3 +162,32 @@ def test_a_retired_worker_whose_folder_has_an_older_name_is_found_and_cleared(tm
 
     assert not older.exists() and (branch.removed_root / older.name).is_dir(), "the old-named folder is removed"
     assert git(workspace.checkout, "rev-parse", "--verify", f"{TIPS_REF}/{older.name}"), "its last commit is kept as a tip under the folder's own name"
+
+
+def test_a_workers_ignored_review_folder_reaches_the_checkout_before_its_worktree_is_removed(tmp_path, monkeypatch, scope):
+    workspace = Workspace(tmp_path)
+    app = App(Config(workspace.checkout, port=0))
+    branch = app.container.get(WorkerRunner).branch
+    worker = Worker(id=9, name="Reviewer", worktree=True)
+    folder = tmp_path / "worker"
+    monkeypatch.setattr(branch, "folder", lambda worker: folder)
+    monkeypatch.setattr(branch, "checkout", lambda worker: workspace.checkout)
+    (workspace.checkout / ".gitignore").write_text(".workspaces/review/\n")
+    git(workspace.checkout, "add", ".gitignore")
+    git(workspace.checkout, "commit", "-qm", "ignore review pages")
+    git(workspace.checkout, "worktree", "add", "-qb", branch.name(worker), str(folder), "main")
+    (folder / ".workspaces/review/login-security/shots").mkdir(parents=True)
+    (folder / ".workspaces/review/login-security/index.html").write_text("<h1>draft</h1>\n")
+    (folder / ".workspaces/review/login-security/shots/1.png").write_bytes(b"png")
+
+    with scope.environment(1):
+        app.container.get(SettingRows).set(WorkersOptions.KEPT_PATHS.key, [".workspaces/review/"], Actor.user(1))
+        assert branch.remaining(worker) == [], "git sees nothing left in the worktree, so a retirement removes it"
+        branch.merge_commit(worker)
+        assert (workspace.checkout / ".workspaces/review/login-security/index.html").is_file(), "the merge hands the review page to the checkout"
+        (folder / ".workspaces/review/login-security/index.html").write_text("<h1>review</h1>\n")
+        branch.let_go(worker)
+
+    review = workspace.checkout / ".workspaces/review/login-security"
+    assert not folder.exists(), "the worktree is removed"
+    assert (review / "index.html").read_text() == "<h1>review</h1>\n" and (review / "shots/1.png").read_bytes() == b"png", "the review page as it was last, and its shots, are in the checkout once the worktree is gone"

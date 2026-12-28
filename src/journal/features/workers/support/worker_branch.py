@@ -437,6 +437,7 @@ class WorkerBranch:
         return tuple(shas)
 
     def merge_commit(self, worker: Worker) -> str:
+        self.kept_copied(worker)
         pending = self.pending(worker)
         blocked = self.blocking(pending, worker)
         if blocked:
@@ -448,6 +449,14 @@ class WorkerBranch:
         if clashing:
             raise MergeClash(worker.id, clashing)
         return ", ".join(self.head(repository) for repository in merges)
+
+    def kept_copied(self, worker: Worker) -> None:
+        """Copies the ignored folders the settings name as a worker's deliverable from its worktree into the checkout."""
+        folder, checkout = self.folder(worker), self.checkout(worker)
+        for path in filter(None, (line.strip().rstrip("/") for line in self.settings.texts(WorkersOptions.KEPT_PATHS))):
+            source, target = folder / path, checkout / path
+            if source.is_dir() and source.resolve() != target.resolve():
+                shutil.copytree(source, target, symlinks=True, dirs_exist_ok=True)
 
     def merging_event(self, type_name: type[WorkerMerging], worker: Worker, task_id: int, window_ms: int) -> WorkerMerging:
         return type_name(environment_id=worker.environment_id, worker=worker.id, name=worker.name, task=task_id, branch=self.name(worker), worktree=str(self.folder(worker)), repositories=worker.repositories, files=self.touched(worker) or (), base=self.base(worker), window_ms=window_ms)
@@ -842,6 +851,7 @@ class WorkerBranch:
     def let_go(self, worker: Worker) -> str:
         """Removes the worker's worktree and branch, whatever it still holds, keeping its last commit as a tip."""
         folder = self.folder(worker)
+        self.kept_copied(worker)
         repositories = self.repositories(worker)
         for repository in repositories:
             tip = self.tip(repository, worker)

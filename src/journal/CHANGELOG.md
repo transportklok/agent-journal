@@ -2,6 +2,10 @@
 
 What each release of agent-journal version 4 brought, newest first.
 
+## 4.69.21
+
+- The setting `workers.kept_paths` names folders git ignores that a worker hands in, such as `.workspaces/review/`: they are copied from its worktree into the checkout when its work is merged and again before its worktree is removed. Before, a retired worker's worktree was removed with them, since git status never lists ignored files, and a review page made by a worker was lost an hour after its hand-in.
+
 ## 4.69.20
 
 - `journal carry settle <commit> --reason "<why>"` records a carry-only commit as superseded, its reason kept as a git note under refs/notes/journal/settled. A settled commit never keeps the carry ref from origin: the ref moves to origin's tip without it instead of taking origin in over it. Before, a carry commit whose task origin never named clashed with every worker's merge until it was removed by hand.
