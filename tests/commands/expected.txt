@@ -2393,6 +2393,16 @@ positional arguments:
 options:
   -h, --help  show this help message and exit
 
+$ agent: journal developer memory --help
+exit 0
+usage: journal developer memory [-h] [--count COUNT] [--traceback] [--stop]
+
+options:
+  -h, --help     show this help message and exit
+  --count COUNT  how many lines
+  --traceback    group by the whole stack that allocated, not its last line
+  --stop         end the tracing, which slows the server while it runs
+
 $ agent: journal developer client-errors
 exit 0
 the viewer logged no console errors

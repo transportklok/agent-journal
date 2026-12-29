@@ -1,5 +1,6 @@
 from journal.features.calls.commands.call_command import CallCommand
 from journal.features.docs.commands.doc_command import DocCommand
+from journal.features.faults.commands.developer_command import DeveloperCommand
 from journal.features.edits.feature import EditsFeature
 from journal.features.memory.feature import Memory
 from journal.features.tasks.feature import Tasks
@@ -37,6 +38,7 @@ class WorkerHelper(Helper):
         (ArrivalCommand, ("record",)),
         (CallCommand, ("briefing",)),
         (DepartureCommand, ("record",)),
+        (DeveloperCommand, ("memory",)),
         (DocCommand, ("create", "show", "update")),
         (MemoryCommand, ("add", "list", "remove", "skip", "weigh")),
         (WorkerOutputCommand, ("list", "read", "status", "watch")),
