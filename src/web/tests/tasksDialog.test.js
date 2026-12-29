@@ -36,6 +36,7 @@ const plan = {
     id: 31,
     title: "Tasks open in a dialog",
     state: "started",
+    done_count: 0,
     task_ids: [1, 2, 3],
     phases: [
         {title: "The list", task_ids: [1, 2]},

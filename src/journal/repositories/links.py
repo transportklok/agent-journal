@@ -47,9 +47,16 @@ class Links(Repository[Link]):
         return sum(self.grouped_counts(self.query().filter_listed(column, list(refs)).filter(link_type=type_name).filter_prefix("source", f"{source_table}:"), "link_type").values())
 
     def target_counts(self, models: Sequence[Model], type_name: str) -> dict[int, int]:
+        return self.counted_targets(models, self.query().filter(link_type=type_name))
+
+    def target_counts_from(self, models: Sequence[Model], type_name: str, sources: Query) -> dict[int, int]:
+        """How many links of the type each model is the target of, from the rows of the sources query alone."""
+        return self.counted_targets(models, self.query().filter(link_type=type_name).filter_ref("source", sources))
+
+    def counted_targets(self, models: Sequence[Model], links: Query) -> dict[int, int]:
         if not models:
             return {}
-        counted = self.grouped_counts(self.query().filter_listed("target", [Ref.build(model) for model in models]).filter(link_type=type_name), "target")
+        counted = self.grouped_counts(links.filter_listed("target", [Ref.build(model) for model in models]), "target")
         return {Ref.parse(ref).id: total for ref, total in counted.items()}
 
     def typed_targets(self, model: Model, type_name: str, table: str) -> list[Ref]:

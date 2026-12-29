@@ -132,9 +132,10 @@ export const rowsOf = (p) => p.task_ids || [];
 export const phaseCount = (p) => p.phase_count ?? wholePhases(p).length;
 export const taskCount = (p) => p.task_count ?? rowsOf(p).length;
 
-// a plan's tasks finished as done; a task given up is closed but not done
+// a plan's tasks finished as done, a task given up being closed but not done: the server's count, which knows every task of the
+// plan, raised by a task the viewer holds that finished since the plan was read
 function doneOf(p, tasks) {
-    return rowsOf(p).filter((id) => tasks.find((t) => t.id === id)?.state === "completed").length;
+    return Math.max(p.done_count, rowsOf(p).filter((id) => tasks.find((t) => t.id === id)?.state === "completed").length);
 }
 
 // How a plan's tasks stand: how many are done and how many there are, with the words and the bar's width.
