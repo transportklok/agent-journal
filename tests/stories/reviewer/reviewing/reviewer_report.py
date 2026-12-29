@@ -18,6 +18,7 @@ def test_a_report_that_passes_every_point_signs_the_work_off_and_ends_the_review
     result = story.agent_runs(story.agents.subject, "review record '1 passed. 2 passed.'")
     result.expect_command_passed()
     result.expect_agent_told(story.agents.main, WorkersNudges.IDLE_WORKER)
+    result.expect_agent_not_told(story.agents.main, ReviewingNudges.REVIEW_PASSED_UNMERGED)
     story.expect_stack(story.agents.subject, Void, Reviewing, Ended)
 
 
