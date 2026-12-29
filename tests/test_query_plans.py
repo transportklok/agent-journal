@@ -5,12 +5,15 @@ from journal.app import App
 from journal.config import Config
 from journal.db.connection import Connection
 from journal.models.entry import Entry
+from journal.models.phase import Phase
 from journal.models.task import Task
 from journal.references import events
 from journal.repositories.entries import Entries
 from journal.repositories.environments import Environments
 from journal.repositories.links import Links
 from journal.repositories.messages import Messages
+from journal.repositories.plans import Plans
+from journal.repositories.proofs import Proofs
 from journal.repositories.scope import Scope
 from journal.repositories.task_logs import TaskLogs
 from journal.repositories.tasks import Tasks
@@ -59,7 +62,7 @@ def test_session_entries_are_found_behind_newer_entries_of_other_sessions(tmp_pa
 def test_reads_by_message_kind_and_card_type_use_their_index(tmp_path: Path):
     app = App(Config(tmp_path, port=0))
     messages = app.container.get(Messages)
-    kinds = planned_reads(app, lambda: (messages.peer_questions(), messages.new_hydrations()))
+    kinds = planned_reads(app, lambda: messages.new_hydrations())
     assert kinds and all(any("messages_by_kind" in step for step in plan) for plan in kinds), f"a read by message kind uses its index: {kinds}"
     shown = planned_reads(app, lambda: messages.newest_moments(("workers", "worker_steps"), 20))
     assert shown and all(any("messages_by_shown" in step for step in plan) for plan in shown), f"a read by card type uses its index: {shown}"
@@ -107,3 +110,38 @@ def test_links_by_either_end_workers_newest_first_and_completions_in_a_period_us
         steps = [step for plan in plans for step in plan]
         assert any(index in step for step in steps), f"{index} serves its read: {plans}"
         assert not [step for step in steps if step.startswith("SCAN ")], f"no read scans a table: {plans}"
+
+
+# the table statistics of the running journal on 29 Dec 2026, by which its planner chose to scan
+PRODUCTION_STATISTICS = (
+    ("links", "links_by_kind_target", "344844 12772 8"), ("links", "links_by_kind_id", "344844 12772 1"), ("links", "links_by_kind", "344844 12772 2"),
+    ("links", "links_by_target", "344844 13"), ("links", "links_by_source", "344844 2"),
+    ("messages", "messages_by_kind", "490956 245478 28880 1"), ("messages", "messages_by_environment", "490956 245478 1"), ("messages", "messages_peer_questions", "3 3 3 3 1"),
+    ("sent_agents", "sent_agents_by_kind", "5007 1669 1"), ("sent_agents", "sent_agents_by_update", "5007 1669 1"), ("sent_agents", "sent_agents_by_state", "5007 1669 334 1"),
+    ("tasks", "tasks_by_state", "6266 6266 1254 1"), ("tasks", "tasks_by_completion", "6266 6266 1254 2"),
+    ("test_turns", "test_turns_by_state", "20472 10236 1"), ("test_turns", "test_turns_by_output", "20472 2 1"),
+)
+
+
+def test_the_tick_reads_of_linked_tasks_proofs_test_turns_workers_and_peer_questions_use_an_index_at_the_journals_own_size(tmp_path: Path):
+    app = App(Config(tmp_path, port=0))
+    raw = app.container.get(Connection)._local()
+    raw.execute("ANALYZE sqlite_schema")
+    raw.execute("DELETE FROM sqlite_stat1")
+    raw.executemany("INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES (?, ?, ?)", PRODUCTION_STATISTICS)
+    raw.execute("ANALYZE sqlite_schema")
+    plans, proofs, turns = app.container.get(Plans), app.container.get(Proofs), app.container.get(TestTurns)
+    messages, workers = app.container.get(Messages), app.container.get(Workers)
+    tasks = [Task(id=number, environment_id=1, title="t") for number in (1, 2, 3)]
+    reads = {
+        "SEARCH tasks USING INTEGER PRIMARY KEY": lambda: plans.phase_state_counts(Phase(id=1, environment_id=1, title="p")),
+        "links_by_kind_target": lambda: proofs.grouped(tasks),
+        "test_turns_by_output": lambda: turns.output_turns(7),
+        "sent_agents_by_update": lambda: workers.changed_since(0.0),
+        "messages_peer_questions": lambda: messages.peer_questions(),
+    }
+    for index, read in reads.items():
+        planned = planned_reads(app, read)
+        steps = [step for plan in planned for step in plan]
+        assert any(index in step for step in steps), f"{index} serves its read: {planned}"
+        assert not [step for step in steps if step.startswith("SCAN ")], f"no read walks a whole table or a whole index: {planned}"

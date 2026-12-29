@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from journal.db.condition import Condition
+from journal.db.outer_ref import OuterRef
 from journal.db.schema import Schema
 from journal.db.unknown_column import UnknownColumn
 from journal.models.model import Model
@@ -28,6 +29,7 @@ class Query:
     ref_table: str = ""
     omitted: tuple[str, ...] = ()
     omitted_keys: tuple[tuple[str, str], ...] = ()
+    outer_ref: OuterRef | None = None
 
     @classmethod
     def build(cls, model: type[Model]) -> "Query":
@@ -118,16 +120,31 @@ class Query:
     def filter_existing(self, query: "Query") -> "Query":
         return self._matched("EXISTS", query)
 
+    # an EXISTS subquery that names this table's rows by ref is read first, by its own filters, into the ids it names, so the
+    # rows are found by their primary key, never by testing every row of this table against it
     def _matched(self, operator: str, query: "Query") -> "Query":
+        ref = query.outer_ref
+        if operator == "EXISTS" and ref is not None and ref.table == self.table != query.table and ref.condition in query.conditions:
+            return self._matched_ids(query, ref)
         filters = query._filters()
         matched = self._with(Condition(f"{operator} (SELECT 1 FROM {query.table}{filters.text})", filters.params))
+        return replace(matched, subquery_tables=(*self.subquery_tables, query.table, *query.subquery_tables))
+
+    def _matched_ids(self, query: "Query", ref: OuterRef) -> "Query":
+        named = f"{query.table}.{ref.column}"
+        ids = f"CAST(substr({named}, {len(ref.prefix) + 1}) AS INTEGER)"
+        unreferred = replace(query, conditions=tuple(condition for condition in query.conditions if condition != ref.condition), outer_ref=None)
+        filters = unreferred._with(Condition(f"{named} >= ? AND {named} < ? AND {named} = ? || {ids}", (ref.prefix, ref.prefix + PREFIX_END, ref.prefix)))._filters()
+        matched = self._with(Condition(f"{self.table}.id IN (SELECT {ids} FROM {query.table}{filters.text})", filters.params))
         return replace(matched, subquery_tables=(*self.subquery_tables, query.table, *query.subquery_tables))
 
     def tables(self) -> tuple[str, ...]:
         return (self.table, *self.subquery_tables)
 
     def filter_ref(self, column: str, query: "Query") -> "Query":
-        return self._with(Condition(f"{self.table}.{self._column(column).name} = ? || {query.table}.id", (f"{query.ref_name}:",)))
+        name, prefix = self._column(column).name, f"{query.ref_name}:"
+        condition = Condition(f"{self.table}.{name} = ? || {query.table}.id", (prefix,))
+        return replace(self._with(condition), outer_ref=OuterRef(condition, name, query.table, prefix))
 
     # the id is read out of the name first, so the row is found by its primary key, not by reading the whole table; the
     # whole name is compared after, so only an exact "<name>:<id>" matches
