@@ -85,8 +85,9 @@ class Workers(ScopedRepository[Worker]):
     def limit_passed(self, time: float) -> list[Worker]:
         return self.selected_globally(self.query().filter(state=WorkerState.LIMITED).filter_less_equal("resumes_at", time).order("id"))
 
+    # read through the update index and put in number order here: asked to order by number, the planner walks every worker by it
     def changed_since(self, time: float) -> list[Worker]:
-        return self.selected(self.query().filter_greater_equal("updated_at", datetime.fromtimestamp(time, timezone.utc)).order("id"))
+        return sorted(self.selected(self.query().filter_greater_equal("updated_at", datetime.fromtimestamp(time, timezone.utc))), key=lambda worker: worker.row_id)
 
     def recently_merged(self, time: float) -> list[Worker]:
         return self.selected(self.query().filter_greater("merged_at", time).order("merged_at"))

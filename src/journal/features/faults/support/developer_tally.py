@@ -31,10 +31,13 @@ class DeveloperTally:
         self._loads: dict[str, list[tuple[float, RequestLoads]]] = {}
 
     def measured(self, prefix: str, ms: int) -> None:
+        self.folded(prefix, 1, ms, ms)
+
+    def folded(self, prefix: str, count: int, total_ms: int, slowest_ms: int) -> None:
         with self._lock:
-            self._numbers[f"{prefix}.count"] = self._numbers.get(f"{prefix}.count", 0) + 1
-            self._numbers[f"{prefix}.total_ms"] = self._numbers.get(f"{prefix}.total_ms", 0) + ms
-            self._numbers[f"{prefix}.slowest_ms"] = max(ms, self._numbers.get(f"{prefix}.slowest_ms", 0))
+            self._numbers[f"{prefix}.count"] = self._numbers.get(f"{prefix}.count", 0) + count
+            self._numbers[f"{prefix}.total_ms"] = self._numbers.get(f"{prefix}.total_ms", 0) + total_ms
+            self._numbers[f"{prefix}.slowest_ms"] = max(slowest_ms, self._numbers.get(f"{prefix}.slowest_ms", 0))
 
     def windowed(self, group: str, type_name: str, ms: int) -> None:
         with self._lock:
@@ -120,8 +123,8 @@ class DeveloperTally:
             self._loads.clear()
 
     def stage_samples(self) -> None:
-        samples = self.stages.drained()
+        totals = self.stages.drained()
         if not self.settings.option(FaultsOptions.STAGE_TIMING):
             return
-        for stage, ms in samples:
-            self.measured(f"{STAGES_PREFIX}{stage}", ms)
+        for total in totals:
+            self.folded(f"{STAGES_PREFIX}{total.stage}", total.count, total.total_ms, total.slowest_ms)

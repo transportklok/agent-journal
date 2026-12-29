@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 from journal.db.connection import Connection
 from journal.events.bus import Bus
 from journal.models.task import Task
@@ -26,5 +28,5 @@ class WorkerTodos(ScopedRepository[WorkerTodo], LinkedRows):
     def task_items(self, task: Task) -> list[WorkerTodo]:
         return sorted(self.children(task), key=lambda item: item.position)
 
-    def task_lists(self, task_ids: set[int]) -> dict[int, list[WorkerTodo]]:
-        return {task: sorted(items, key=lambda item: item.position) for task, items in self.grouped(task_ids).items()}
+    def task_lists(self, tasks: Sequence[Task]) -> dict[int, list[WorkerTodo]]:
+        return {task: sorted(items, key=lambda item: item.position) for task, items in self.grouped(tasks).items()}

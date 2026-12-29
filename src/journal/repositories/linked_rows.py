@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import ClassVar
 
 from journal.models.link import Link
@@ -21,8 +22,8 @@ class LinkedRows:
     def children(self, parent: Model) -> list:
         return self.numbered(ref.id for ref in self.links.sources(parent, self.link_kind))
 
-    def grouped(self, parent_ids: set[int]) -> dict[int, list]:
-        owners = {link.source.id: link.target.id for link in self.links.all_matching(link_type=self.link_kind) if link.target.id in parent_ids}
+    def grouped(self, parents: Sequence[Model]) -> dict[int, list]:
+        owners = {link.source.id: link.target.id for link in self.links.model_links("target", parents, self.link_kind)}
         groups: dict[int, list] = {}
         for row in self.numbered(owners):
             groups.setdefault(owners[row.row_id], []).append(row)

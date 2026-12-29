@@ -29,6 +29,8 @@ DOCKED_CARD_COUNT = 50
 
 
 # how a message with no files keeps its files column
+# the open questions of peer sessions, inlined so its text is the condition of the partial index that holds them
+PEER_QUESTIONS = Query.build(Message).filter_json("data->kind", Message.PEER).filter_json("data->asks", 1).inlined()
 EMPTY_FILES_VALUES = ["[]", ""]
 
 
@@ -127,7 +129,7 @@ class Messages(ScopedRepository[Message]):
         return any(r.author == Author.AGENT for r in self.reactions.reactions(message))
 
     def peer_questions(self) -> list[Message]:
-        questions = self.selected(self.query().filter_json("data->kind", Message.PEER).filter_json("data->asks", 1).order("id"))
+        questions = self.selected(PEER_QUESTIONS.order("id"))
         return [question for question in questions if not self.selected(self.query().filter_json("data->sent_to", question.data[Message.PEER]).filter_greater("id", question.id).limit(1))]
 
     def sent_with(self, key: str) -> list[Message]:
