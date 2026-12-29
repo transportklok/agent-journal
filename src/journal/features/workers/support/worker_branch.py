@@ -451,9 +451,12 @@ class WorkerBranch:
         return ", ".join(self.head(repository) for repository in merges)
 
     def kept_copied(self, worker: Worker) -> None:
-        """Copies the ignored folders the settings name as a worker's deliverable from its worktree into the checkout."""
+        """Copies the ignored folders the settings name as a worker's deliverable from its worktree into the checkout; with none named, it reads nothing."""
+        kept = [path for path in (line.strip().rstrip("/") for line in self.settings.texts(WorkersOptions.KEPT_PATHS)) if path]
+        if not kept:
+            return
         folder, checkout = self.folder(worker), self.checkout(worker)
-        for path in filter(None, (line.strip().rstrip("/") for line in self.settings.texts(WorkersOptions.KEPT_PATHS))):
+        for path in kept:
             source, target = folder / path, checkout / path
             if source.is_dir() and source.resolve() != target.resolve():
                 shutil.copytree(source, target, symlinks=True, dirs_exist_ok=True)
