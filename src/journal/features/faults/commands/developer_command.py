@@ -5,6 +5,7 @@ from datetime import datetime
 from journal.console.command import Command
 from journal.features.client_errors.support.client_error_store import ClientErrorStore
 from journal.features.faults.support.developer_numbers import DeveloperNumbers
+from journal.features.faults.support.memory_tracer import MemoryTracer
 from journal.features.faults.support.story_transitions import StoryTransitions
 from journal.features.faults.support.thread_sampler import ThreadSampler
 from journal.http.journal.answer_time import AnswerTime
@@ -18,6 +19,7 @@ TOP = 10
 PROFILE_SECONDS = 20.0
 PROFILE_LIMIT_SECONDS = 25.0
 PROFILE_LINES = 30
+MEMORY_LINES = 25
 
 
 class DeveloperCommand(Command):
@@ -25,8 +27,8 @@ class DeveloperCommand(Command):
 
     noun = "developer"
 
-    def __init__(self, numbers: DeveloperNumbers, sampler: ThreadSampler, queries: QueryTimes, plans: QueryPlans, large_reads: LargeReads, client_errors: ClientErrorStore, transitions: StoryTransitions) -> None:
-        self.viewer_errors, self.transition_kinds = client_errors, transitions
+    def __init__(self, numbers: DeveloperNumbers, sampler: ThreadSampler, queries: QueryTimes, plans: QueryPlans, large_reads: LargeReads, client_errors: ClientErrorStore, transitions: StoryTransitions, tracer: MemoryTracer) -> None:
+        self.viewer_errors, self.transition_kinds, self.tracer = client_errors, transitions, tracer
         self.numbers, self.sampler, self.statements, self.plans, self.large_reads = numbers, sampler, queries, plans, large_reads
 
     def arguments(self, verbs) -> None:
@@ -50,6 +52,10 @@ class DeveloperCommand(Command):
         self.verb(verbs, "reset", "clear the times, the rolling log and the counts")
         profile = self.verb(verbs, "profile", "watch every thread of the server for a while and print where its time goes, the busiest functions first")
         profile.add_argument("seconds", type=float, nargs="?", default=PROFILE_SECONDS, help=f"how long to watch, at most {PROFILE_LIMIT_SECONDS:.0f} seconds")
+        memory = self.verb(verbs, "memory", "trace the server's memory: the first run starts tracing, each later run lists what grew since the run before by the source line that allocated it, the most first")
+        memory.add_argument("--count", type=int, default=MEMORY_LINES, help="how many lines")
+        memory.add_argument("--traceback", action="store_true", help="group by the whole stack that allocated, not its last line")
+        memory.add_argument("--stop", action="store_true", help="end the tracing, which slows the server while it runs")
 
     def slowest(self, args: Namespace, caller: Caller) -> int:
         groups = self.numbers.groups()
@@ -97,6 +103,25 @@ class DeveloperCommand(Command):
         print("\nOn a working stack, with what it calls:")
         self.print_lines(self.shares(sample.stack_functions, sample.sample_count), "every thread was waiting")
         return 0
+
+    def memory(self, args: Namespace, caller: Caller) -> int:
+        if args.stop:
+            self.tracer.stopped()
+            print("memory tracing is stopped")
+            return 0
+        if not self.tracer.is_tracing():
+            self.tracer.started()
+            print("memory tracing is started: run journal developer memory again in a few minutes for what grew since now")
+            return 0
+        grown = self.tracer.grown("traceback" if args.traceback else "lineno")[:args.count]
+        print("\n\n".join(self.growth_lines(stat) for stat in grown) if grown else "nothing grew since the last run")
+        print("traced now {} KiB, at most {} KiB; journal developer memory --stop ends the tracing".format(*self.tracer.traced_kib()))
+        return 0
+
+    @staticmethod
+    def growth_lines(stat) -> str:
+        frames = [f"    {frame.filename}:{frame.lineno}" for frame in stat.traceback]
+        return "\n".join([f"{stat.size_diff / 1024:+10.0f} KiB {stat.count_diff:+8} blocks, {stat.size / 1024:.0f} KiB in all", *frames])
 
     @staticmethod
     def shares(places, sample_count: int) -> list[str]:
