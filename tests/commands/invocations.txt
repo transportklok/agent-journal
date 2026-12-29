@@ -298,6 +298,7 @@ agent developer inspect --help
 agent developer transitions --help
 agent developer reset
 agent developer profile --help
+agent developer memory --help
 agent developer client-errors
 agent plugin list
 agent plugin health
