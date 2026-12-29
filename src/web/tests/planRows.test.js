@@ -10,7 +10,7 @@ const {delegationOf, planProgress, standingOf} = await import("../src/domain/pla
 const {rows} = await import("../src/sync/rows.js");
 const {store} = await import("../src/state/store.js");
 
-const index = {table: "plans", id: 5, title: "Going", state: "started", phase_count: 2, task_count: 3};
+const index = {table: "plans", id: 5, title: "Going", state: "started", phase_count: 2, task_count: 3, done_count: 0};
 const whole = {...index, phases: [{title: "One", task_ids: [1, 2]}, {title: "Two", task_ids: [3]}], task_ids: [1, 2, 3], current_phase: 2, held: false, delegated: true};
 const task = (id, state) => ({table: "tasks", id, title: `t${id}`, state: state === "done" ? "completed" : state, plan_id: 5});
 

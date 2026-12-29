@@ -2,6 +2,10 @@
 
 What each release of agent-journal version 4 brought, newest first.
 
+## 4.69.22
+
+- A plan's card counts its done tasks from the server's `done_count`, which the plans list and a plan read by number both carry. Before, the count came from the tasks the viewer held, open ones and the newest page alone, so a plan whose finished tasks were older read 0 of its tasks done on the Plans page.
+
 ## 4.69.21
 
 - The setting `workers.kept_paths` names folders git ignores that a worker hands in, such as `.workspaces/review/`: they are copied from its worktree into the checkout when its work is merged and again before its worktree is removed. Before, a retired worker's worktree was removed with them, since git status never lists ignored files, and a review page made by a worker was lost an hour after its hand-in.

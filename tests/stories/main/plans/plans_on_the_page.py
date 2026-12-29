@@ -57,3 +57,14 @@ def test_the_plans_list_carries_counts_only_while_a_plan_read_by_number_comes_wh
     result.expect_viewer_part(("rows", 0, "task_ids"), [first, second])
     result.expect_viewer_part(("rows", 0, "phases", 0, "title"), "one")
     story.expect_stack(story.agents.subject, Ready)
+
+
+@story(TwoPhasePlan, mode=BUILDER_MODE, subject=AgentRole.MAIN)
+def test_the_plans_list_and_a_plan_read_by_number_count_its_done_tasks(story):
+    plan = story.plans.first
+    story.agent_runs(story.agents.subject, f"task complete {story.tasks.first_phase} --how 'the grid stands'")
+    result = story.user_opens("/journal/plans?limit=50")
+    result.expect_viewer_rows("rows", "done_count", [1])
+    result = story.user_opens(f"/journal/plans?ids={plan}")
+    result.expect_viewer_part(("rows", 0, "done_count"), 1)
+    story.expect_stack(story.agents.subject, Ready, FollowingPlan)

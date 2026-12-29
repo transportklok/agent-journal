@@ -11,7 +11,7 @@ const {wholePlans} = await import("../src/composables/wholePlans.js");
 const {rows} = await import("../src/sync/rows.js");
 const {store} = await import("../src/state/store.js");
 
-const index = {table: "plans", id: 5, title: "The rest of the list", state: "started", current_phase: 1, delegated: true, phase_count: 2, task_count: 3};
+const index = {table: "plans", id: 5, title: "The rest of the list", state: "started", current_phase: 1, delegated: true, phase_count: 2, task_count: 3, done_count: 0};
 const whole = {...index, phases: [{title: "First", task_ids: [1, 2]}, {title: "Second", task_ids: [3]}], task_ids: [1, 2, 3]};
 const task = (id, state) => ({table: "tasks", id, title: `task ${id}`, state: state === "done" ? "completed" : state, plan_id: 5, priority: 0});
 const tasks = [task(1, "done"), task(2, "open"), task(3, "open")];
