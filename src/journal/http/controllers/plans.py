@@ -50,8 +50,8 @@ class PlanController(Controller[Plan]):
         return [self.outline.build(plan) for plan in rows]
 
     def index_page(self, rows: list[Plan]) -> list[dict]:
-        phases, tasks = self.repository.phase_counts(rows), self.repository.task_counts(rows)
-        return [{**ModelFields.build(plan), "phase_count": phases.get(plan.id, 0), "task_count": tasks.get(plan.id, 0)} for plan in rows]
+        phases, tasks, done = self.repository.phase_counts(rows), self.repository.task_counts(rows), self.repository.done_counts(rows)
+        return [{**ModelFields.build(plan), "phase_count": phases.get(plan.id, 0), "task_count": tasks.get(plan.id, 0), "done_count": done.get(plan.id, 0)} for plan in rows]
 
     def timeline(self, request: Request) -> Response:
         return Response.json(self.moments.build(self.repository.find(request.number("id"))))

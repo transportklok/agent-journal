@@ -37,7 +37,7 @@ class PlanOutline:
 
     def outline(self, plan: Plan, task_ids: list[int], phases: list[dict], current_phase: int, checkpoint_pause: bool, is_delegated: bool) -> dict:
         members = {n for phase in phases for n in phase["task_ids"]}
-        return {**ModelFields.build(plan), "task_ids": task_ids, "task_count": self.plans.uncancelled_count(task_ids), "phases": phases, "unphased_task_ids": [n for n in task_ids if n not in members],
+        return {**ModelFields.build(plan), "task_ids": task_ids, "task_count": self.plans.uncancelled_count(task_ids), "done_count": self.plans.done_counts([plan]).get(plan.id, 0), "phases": phases, "unphased_task_ids": [n for n in task_ids if n not in members],
                 "current_phase": current_phase, "held": checkpoint_pause, "delegated": is_delegated, "proved_task_ids": self.proved_task_ids(task_ids), "testing": [template.title for template in self.testing.chosen(plan)],
                 "reviews": [{**ModelFields.build(review), "report_ids": self.rounds.report_ids(review)} for review in self.reviews.reviews(plan)],
                 "comment_count": self.plans.linking_counts(Messages.COMMENT_LINK, [plan.id]).get(plan.id, 0)}

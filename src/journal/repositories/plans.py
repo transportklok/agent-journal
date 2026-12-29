@@ -144,6 +144,9 @@ class Plans(ScopedRepository[Plan]):
     def task_counts(self, plans: list[Plan]) -> dict[int, int]:
         return self.links.target_counts(plans, PLAN_LINK)
 
+    def done_counts(self, plans: list[Plan]) -> dict[int, int]:
+        return self.links.target_counts_from(plans, PLAN_LINK, self.tasks.query().filter(state=TaskState.COMPLETED))
+
     def uncancelled_count(self, task_ids: list[int]) -> int:
         cancelled = self.tasks.counted(self.tasks.query().filter_listed("id", task_ids).filter(state=TaskState.CANCELLED)) if task_ids else 0
         return len(task_ids) - cancelled

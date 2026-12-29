@@ -16,7 +16,7 @@ afterEach(() => {
     store.rows = {};
 });
 
-const plan = (id, state, title, more = {}) => ({table: "plans", id, state, title, phases: [], task_ids: [], phase_count: 2, task_count: 4, held: false, delegated: false, ...more});
+const plan = (id, state, title, more = {}) => ({table: "plans", id, state, title, phases: [], task_ids: [], phase_count: 2, task_count: 4, done_count: 0, held: false, delegated: false, ...more});
 const text = (node) => node.textContent.replace(/\s+/g, " ").trim();
 
 async function mounted(rows) {
