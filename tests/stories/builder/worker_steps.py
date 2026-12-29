@@ -7,6 +7,9 @@ import time
 from collections.abc import Callable
 
 from journal.engine.clock import Clock
+from journal.events.blocking import Blocking
+from journal.events.bus import Bus
+from journal.events.worker_merging import WorkerMerging
 from journal.features.workers.jobs.auto_dispatch import AutoDispatch
 from journal.features.workers.support.clock_outs_running import ClockOutsRunning
 from journal.features.workers.support.worker_branch import WorkerBranch
@@ -25,6 +28,7 @@ from journal.repositories.tasks import WORKERS, Tasks
 from journal.repositories.reviewers import Reviewers
 from journal.repositories.verifiers import Verifiers
 from journal.support.caller import Caller
+from journal.support.decision import Decision
 from journal.support.foreground_option import FOREGROUND_OPTION
 from journal.support.time_source import TimeSource
 from tests.agent_hooks import pass_time
@@ -100,6 +104,16 @@ class WorkerSteps:
         with self.app.container.get(Scope).environment(1):
             self.app.container.get(Tasks).release(Ref(WORKERS, agent.number), Actor.system())
         return self.observed(f"the {agent.role} holds no task any more", None, None)
+
+    def worker_merges_held_while(self, reason: str, meanwhile: Callable[[], StepResult]) -> StepResult:
+        """Each worker merge the journal is about to make while meanwhile runs is refused with the reason, as a plugin that judges the whole tree holds one; the module's journal is shared, so the hold lets go once meanwhile ran."""
+        held = HeldMerges(reason)
+        self.app.container.get(Bus).add_answer_listener(WorkerMerging, held, Blocking.ANSWER)
+        self.observed(f"a plugin holds each worker merge: {reason}", None, None)
+        try:
+            return meanwhile()
+        finally:
+            held.holding = False
 
     def worker_review_settles_meanwhile(self, agent: StoryAgent) -> StepResult:
         with self.app.container.get(Scope).environment(1):
@@ -219,3 +233,13 @@ class WorkerSteps:
 
 def worker_session(worker: int) -> str:
     return f"w{worker}"
+
+
+class HeldMerges:
+    """A plugin's refusal of each worker merge, with its reason, while it holds; once let go it allows every merge."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason, self.holding = reason, True
+
+    def handle(self, event: WorkerMerging) -> Decision:
+        return Decision.refuse(self.reason) if self.holding and type(event) is WorkerMerging else Decision()

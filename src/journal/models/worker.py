@@ -22,6 +22,7 @@ from journal.events.rows.worker_delivered import WorkerDelivered
 from journal.events.rows.worker_review_failed import WorkerReviewFailed
 from journal.events.rows.worker_reviewed import WorkerReviewed
 from journal.events.rows.worker_review_undecided import WorkerReviewUndecided
+from journal.events.rows.worker_review_passed_unmerged import WorkerReviewPassedUnmerged
 from journal.events.rows.worker_queue_empty import WorkerQueueEmpty
 from journal.events.rows.worker_review_requested import WorkerReviewRequested
 from journal.events.rows.worker_merged import WorkerMerged
@@ -201,6 +202,10 @@ class Worker(Helper):
 
     def review_undecided(self, time: float, task: int, reviewer: Reviewer, report: str) -> "Worker":
         return self.reviewed(time, task, reviewer, report).with_event(WorkerReviewUndecided(environment_id=self.environment_id, time=time, worker=self.mention(), ref=self.mention().ref(), outcome=f"{self.mention().title()}, its review left for you to decide", task=task, reviewer=reviewer.id, report=report))
+
+    def review_passed_unmerged(self, time: float, task: int, reason: str) -> "Worker":
+        """Its review passed every point, but the journal's merge of it was held: it waits, clocked out, for the merge of the agent that sent it."""
+        return self.with_event(WorkerReviewPassedUnmerged(environment_id=self.environment_id, time=time, worker=self.mention(), ref=self.mention().ref(), outcome=f"{self.mention().title()}, its review passed, waiting for your merge", task=task, reason=reason))
 
     def queue_emptied(self, time: float) -> "Worker":
         return self.with_event(WorkerQueueEmpty(environment_id=self.environment_id, time=time, worker=self.mention(), ref=self.mention().ref(), outcome=f"{self.mention().title()}, merged, with no work left"))

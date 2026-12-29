@@ -492,6 +492,7 @@
         "'[{\"ask\": \"<question>\", \"label\": \"<button>\"}]' --summary \"<what you filed and where>\"`, `'[]'` for no buttons",
         "'s and stays open",
         "'s queue: `journal worker queue",
+        "'s review passed and it waits for your merge; the journal's own merge was held",
         "'s reviewer gave no report",
         "): `journal dump items",
         "); sum it up, start nothing: `journal dump propose",

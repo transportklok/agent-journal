@@ -1775,6 +1775,7 @@ questions.question_answered  [questions]  question {{n}} is answered. read it wi
 questions.question_closed  [questions]  the user closed question {{n}} unanswered. go on without it
 reports.write_an_update  [reports]  after major work, check `journal report changes`, then tell the user: `journal report recap "<one or two sentences>"`
 reports.written_work_never_acted_on  [reports]  {{row_type}} {{n}} was never read or linked: act on it, or `journal {{row_type}} settle {{n}} --why "<why>"`
+reviewing.passed_review_waits_for_merge  [reviewing]  worker {{n}}'s review passed and it waits for your merge; the journal's own merge was held: {{reason|cap=120}}. `journal worker merge {{n}}`
 reviewing.review_failed  [reviewing]  worker {{n}}'s reviewer gave no report. read `journal task show {{task}}`, then `journal worker check {{n}} <point>`
 reviewing.reviewer_changes_no_file  [reviewing]  you are a reviewer: change and merge nothing. run the proofs' tests, then `journal review "<one line per point>"`
 reviewing.reviewer_could_not_decide  [reviewing]  {{reviewer}} left worker {{n}} undecided: {{report|cap=600}}. check each point: `journal worker check {{n}} <point>`
@@ -1957,7 +1958,7 @@ workers.worker_waits_for_the_usage_limit  [workers]  worker {{n}} stopped at the
 workers.worker_writes_in_a_worktree  [workers]  a worker without a worktree never writes in the main checkout: {{path|cap=60}}. ask the agent that sent you to dispatch the job again with a worktree, and write nothing here
 workers.workers_only_edit  [workers]  a worker only reads, searches and edits, not {{command|cap=24}}. queue tests and builds with the journal
 workers.worktree_being_rebased  [workers]  the journal is rebasing your worktree; writes wait until it is done. wait a moment, then write again
-299 nudges
+300 nudges
 
 $ agent: journal carry settle --help
 exit 0
