@@ -3,6 +3,7 @@ from journal.db.partial_index import PartialIndex
 from journal.db.query import Query
 from journal.models.message import Message
 from journal.repositories.entries import DISPATCHES, ENTRIES
+from journal.repositories.messages import PEER_QUESTIONS
 
 MESSAGES = Query.build(Message)
 
@@ -35,6 +36,7 @@ INDEXES = (
     Index("messages_by_kind", "messages", f"environment_id, {MESSAGES.expression('data->kind')}, id"),
     Index("messages_by_shown", "messages", f"environment_id, {MESSAGES.expression('data->shows')}, id"),
     Index("messages_docked", "messages", f"environment_id, thread, {MESSAGES.expression('data->docked')}, {MESSAGES.expression('data->active')}, id"),
+    PartialIndex("messages_peer_questions", "messages", f"environment_id, {MESSAGES.expression('data->kind')}, {MESSAGES.expression('data->asks')}, id", condition=PEER_QUESTIONS.clause()),
     Index("messages_by_reply", "messages", "reply_target"),
     Index("messages_by_session", "messages", "session, id"),
     Index("messages_by_update", "messages", "environment_id, updated_at"),
@@ -52,5 +54,6 @@ INDEXES = (
     Index("tasks_by_completion", "tasks", "environment_id, state, completed_at"),
     Index("tasks_by_state", "tasks", "environment_id, state, id"),
     Index("test_turns_by_state", "test_turns", "state, id"),
+    Index("test_turns_by_output", "test_turns", "output, id"),
 )
 

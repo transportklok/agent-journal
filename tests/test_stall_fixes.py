@@ -303,3 +303,36 @@ def test_the_load_measure_lays_only_its_changes_on_the_row_as_it_is_now():
     carried = LoadMeter.carried(object.__new__(LoadMeter), current, base, measured)
     assert carried.state == "busy" and carried.band_changed_at == 5.0, "what the measuring changed is carried"
     assert carried.thinking_at == 9.0, "what changed meanwhile in the row is kept"
+
+
+def test_the_stage_times_of_many_ticks_hold_flat_memory_until_the_developer_numbers_take_them(tmp_path):
+    import tracemalloc
+    from journal.config import Config
+    from journal.db.connection import Connection
+    from journal.support.large_reads import LargeReads
+    from journal.support.masks import Masks
+    from journal.support.query_times import QueryTimes
+    from journal.support.secret_values import SecretValues
+    from journal.support.stage_times import StageTimes
+    stages = StageTimes()
+    connection = Connection(tmp_path / "journal.db", Masks(SecretValues(Config(tmp_path))), stages, QueryTimes(), LargeReads())
+    with connection.transaction():
+        connection.execute("CREATE TABLE beats (x)")
+
+    def ticks(count: int) -> None:
+        for beat in range(count):
+            with connection.transaction():
+                connection.execute("INSERT INTO beats VALUES (?)", (beat,))
+                connection.changed("beats")
+            connection.cached(("beats",), "SELECT count(*) AS n FROM beats", (), lambda rows: [rows[0]["n"]])
+    ticks(200)
+    tracemalloc.start()
+    before = tracemalloc.take_snapshot()
+    ticks(5000)
+    grown = sum(stat.size_diff for stat in tracemalloc.take_snapshot().compare_to(before, "filename") if stat.traceback[0].filename.endswith("stage_times.py") or stat.traceback[0].filename.endswith("stage_total.py"))
+    tracemalloc.stop()
+    assert grown < 4096, f"five thousand ticks of reads and writes grew the stage times by {grown} bytes"
+    totals = {total.stage: total for total in stages.drained()}
+    assert totals["read beats"].count == 5200 and totals["write"].count == 5201 and totals["write lock wait"].count == 5201, totals
+    assert stages.drained() == [], "the developer numbers take what was held, and nothing is kept after"
+    connection.close()

@@ -105,5 +105,5 @@ class WorkerController(Controller[Worker]):
         numbers = {w.row_id for w in rows}
         worker_tasks = {worker: task for task, worker in holdings.items() if worker in numbers}
         tasks = {task.row_id: task for task in self.tasks.numbered(worker_tasks.values())}
-        todos, proofs = self.todos.task_lists(set(tasks)), self.proofs.grouped(set(tasks))
+        todos, proofs = self.todos.task_lists(list(tasks.values())), self.proofs.grouped(list(tasks.values()))
         return {worker: WorkerTaskView.built(tasks[task], todos.get(task, []), proofs.get(task, [])) for worker, task in worker_tasks.items() if task in tasks}
