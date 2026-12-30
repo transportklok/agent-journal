@@ -62,6 +62,12 @@ def test_the_self_hosted_sentry_is_offered_pinned_with_inspect_and_triage_beside
     assert McpCatalogue().lookup("sentry").url == "https://mcp.sentry.dev/mcp", "the hosted Sentry stays as it was"
 
 
+def test_chatwoot_is_offered_pinned_to_our_instance_with_its_key_in_the_protected_field():
+    server = McpCatalogue().lookup("chatwoot").server()
+    assert server.state == "needs_key" and server.key_var == "CHATWOOT_API_TOKEN" and server.auth == "key"
+    assert server.args == ("CHATWOOT_BASE_URL=https://chat.transportklok.nl", "npx", "-y", "@gibahjoe/chatwoot-mcp-server@1.3.0")
+
+
 def test_an_agent_is_launched_without_any_mcp_servers_key(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     keys = PrivateFolder(tmp_path).keys_file()
