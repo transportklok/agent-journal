@@ -58,7 +58,7 @@ def test_a_keyed_server_is_written_for_every_program_through_the_starter_with_no
 def test_the_self_hosted_sentry_is_offered_pinned_with_inspect_and_triage_beside_the_hosted_one():
     server = McpCatalogue().lookup("sentry-selfhosted").server()
     assert server.state == "needs_key" and server.key_var == "SENTRY_AUTH_TOKEN" and server.auth == "key"
-    assert server.args == ("SENTRY_HOST=sentry.transportklok.nl", "npx", "-y", "@sentry/mcp-server@4.9.0", "--skills=inspect,triage")
+    assert server.args == ("SENTRY_HOST=sentry.transportklok.nl", "npx", "-y", "-p", "node@22", "-p", "@sentry/mcp-server@4.9.0", "sentry-mcp", "mcp", "--skills=inspect,triage"), "the server needs Node 22.15 or newer, which npx brings beside an older one"
     assert McpCatalogue().lookup("sentry").url == "https://mcp.sentry.dev/mcp", "the hosted Sentry stays as it was"
 
 
