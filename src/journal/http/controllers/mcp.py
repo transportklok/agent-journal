@@ -17,6 +17,7 @@ from journal.support.rejection import Rejection
 
 NAMING = "a server's name is letters, digits, dashes and underscores, and starts with a letter or a digit"
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+VARIABLE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 
 
 class McpController:
@@ -45,7 +46,7 @@ class McpController:
 
     def row(self, server) -> ServerEntry:
         return ServerEntry(server.name, server.title, server.transport, server.state, True, command=" ".join([server.command, *server.args]).strip(), url=server.url,
-                            auth=server.auth, key_var=server.key_var, has_key=server.needs_key and self.keys.has(server.key_var), last_error=server.last_error)
+                            auth=server.auth, key_var=server.key_var, has_key=server.needs_key and self.keys.has(server.name), last_error=server.last_error)
 
     @staticmethod
     def known_row(existing) -> ServerEntry:
@@ -67,8 +68,13 @@ class McpController:
             return Response.refused(NAMING)
         if bool(url) == bool(command):
             return Response.refused("a server is reached by a url or started by a command, one of them")
-        self.installing.add_custom(McpServer(name=name, url=url, command=command, args=tuple(str(arg) for arg in body.get("args", []))))
-        return Response.json({"added": name})
+        args, key_var = tuple(str(arg) for arg in body.get("args", [])), str(body.get("key_var", "")).strip()
+        if not key_var:
+            self.installing.add_custom(McpServer(name=name, url=url, command=command, args=args))
+            return Response.json({"added": name})
+        if url or not VARIABLE.match(key_var):
+            return Response.refused("a key is given to a server the journal starts by a command, under a variable of capitals, digits and underscores")
+        return Response.json(self.row(self.installing.add(McpServer(name=name, title=name, command=command, args=args, key_var=key_var, auth="key", state="needs_key"), request.actor)))
 
     def key(self, request: Request) -> Response:
         try:

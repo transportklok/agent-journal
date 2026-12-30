@@ -30,7 +30,6 @@ from journal.support.time_source import TimeSource
 from journal.config import Config
 from journal.providers.provider import Provider
 from journal.providers.providers import Providers
-from journal.support.private_folder import PrivateFolder
 
 ENVIRONMENT = "--env"
 SWITCHES = {"--new": "new", "--aside": "stashed", "--skip": "bypass", "--yes": "confirmed", "--no-open": "browser_off", "--no-journal": "journal_off"}
@@ -169,11 +168,7 @@ class Launch:
     def environ(self, choice: Choice, launch: str) -> dict[str, str]:
         path = os.pathsep.join([str(self.root / ".journal" / "bin"), os.environ.get("PATH", "")])
         runner = self.package / "journal" / "hooks" / "run.sh"
-        return {**os.environ, **self.keys(), **self.provider.launch_environment(runner), "PATH": path, "JOURNAL_ROOT": str(self.root), "JOURNAL_ENV": choice.environment, "JOURNAL_LAUNCH": launch, "AGENT_JOURNAL_ACTIVE": "1"}
-
-    def keys(self) -> dict[str, str]:
-        path = PrivateFolder(self.root).keys_file()
-        return {k: str(v) for k, v in json.loads(path.read_text()).items()} if path.is_file() else {}
+        return {**os.environ, **self.provider.launch_environment(runner), "PATH": path, "JOURNAL_ROOT": str(self.root), "JOURNAL_ENV": choice.environment, "JOURNAL_LAUNCH": launch, "AGENT_JOURNAL_ACTIVE": "1"}
 
     def run(self) -> int:
         self.log(f"launch: {' '.join([self.agent, *self.args])}")

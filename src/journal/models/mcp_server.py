@@ -33,14 +33,16 @@ class McpServer(Model):
         return self.started_shape() if self.transport == "stdio" else self.reached_shape()
 
     def started_shape(self) -> dict:
-        return self.present(command=self.command, args=list(self.args), env={self.key_var: f"${{{self.key_var}}}"} if self.needs_key else None)
+        return {"command": self.command, "args": list(self.args)}
 
     def reached_shape(self) -> dict:
-        return self.present(type=self.transport, url=self.url, headers={"Authorization": f"Bearer ${{{self.key_var}}}"} if self.needs_key else None)
+        return {"type": self.transport, "url": self.url}
 
-    @staticmethod
-    def present(**fields) -> dict:
-        return {name: value for name, value in fields.items() if value is not None}
+    def started_through(self, starter: tuple[str, ...]) -> "McpServer":
+        """This server as the agent program starts it: a keyed server through the journal's starter, which gives its process this server's own key."""
+        if not self.needs_key:
+            return self
+        return self.with_(command=starter[0], args=(*starter[1:], self.name, self.key_var, self.command, *self.args))
 
     @property
     def needs_key(self) -> bool:

@@ -315,7 +315,6 @@ agent mcp list
 agent mcp suggested
 agent mcp check --help
 agent mcp install --help
-agent mcp key --help
 agent mcp remove --help
 agent update messages
 agent update check --help
