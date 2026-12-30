@@ -34,6 +34,7 @@ from journal.features.workers.support.worker_libraries import WorkerLibraries
 from journal.features.workers.support.worktree_commands import WorktreeCommands
 from journal.support.worktree_failure import WorktreeFailure
 from journal.support.process_check import ProcessCheck
+from journal.features.workers.support.actor_processes import ActorProcesses
 from journal.features.workers.workers_options import WorkersOptions
 from journal.support.time_source import TimeSource
 
@@ -64,8 +65,8 @@ LOCKOUT_VARIABLE = "JOURNAL_LOCKOUT_SECONDS"
 class WorkerRunner:
     """Runs a dispatched worker: its provider headless on the brief, in the project or in a worktree of its own, with the journal's hooks off; what it prints is its report, filed when it ends. A run whose agent has not started its session within the start minutes, one it waits on or one it watches after a restart, is stopped and launched again on its job once, in a fresh session, carrying its task's brief when the stalled run resumed a session, since resuming that session is what hung; the second such run ends as unfinished."""
 
-    def __init__(self, config: Config, providers: Providers, reports: WorkerReports, scope: Scope, branch: WorkerBranch, settings: SettingRows, workers: Workers, environments: Environments, profiles: ProfileFiles, agents: Agents, chat: WorkerChat, libraries: WorkerLibraries, commands: WorktreeCommands, setup: HelperSetup, supervisor: SupervisorLink, time_source: TimeSource, tasks: Tasks) -> None:
-        self.time_source, self.supervisor, self.tasks = time_source, supervisor, tasks
+    def __init__(self, config: Config, providers: Providers, reports: WorkerReports, scope: Scope, branch: WorkerBranch, settings: SettingRows, workers: Workers, environments: Environments, profiles: ProfileFiles, agents: Agents, chat: WorkerChat, libraries: WorkerLibraries, commands: WorktreeCommands, setup: HelperSetup, supervisor: SupervisorLink, time_source: TimeSource, tasks: Tasks, processes: ActorProcesses) -> None:
+        self.time_source, self.supervisor, self.tasks, self.processes = time_source, supervisor, tasks, processes
         self.config, self.providers, self.reports, self.scope, self.branch, self.settings, self.workers = config, providers, reports, scope, branch, settings, workers
         self.environments, self.profiles, self.agents, self.chat, self.libraries, self.commands = environments, profiles, agents, chat, libraries, commands
         self.setup = setup
@@ -316,8 +317,10 @@ class WorkerRunner:
         return ProcessCheck.is_running(pid)
 
     def stop(self, worker: Worker) -> None:
+        """Ends the worker's recorded run and every other process started as the worker, such as a run whose pid a restart lost."""
         if self.is_running(worker.pid) and os.getpgid(worker.pid) == worker.pid:
             os.killpg(worker.pid, signal.SIGTERM)
+        self.processes.ended(Actor.worker(worker.id))
 
     def workplace(self, worker: Worker) -> tuple[str, ...]:
         folder = self.branch.place(worker)
