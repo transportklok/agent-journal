@@ -1718,6 +1718,13 @@ def test_a_plugins_processes_run_with_the_path_the_users_login_shell_has(app: Ap
     assert path == f"{app.config.home / 'bin'}:/home/me/.nvm/bin:/usr/bin", "a tool the user's shell finds, as nvm's node, is found by the plugin's service and commands too"
 
 
+def test_a_plugins_processes_run_with_a_bounded_node_heap_whatever_memory_the_container_has(app: App, monkeypatch):
+    from journal.features.plugins.support.plugin_runner import PLUGIN_NODE_OPTIONS, PluginRunner
+    monkeypatch.setenv("NODE_OPTIONS", "--max-old-space-size=18000")
+    environment = app.container.get(PluginRunner).environment(echo(app), "main")
+    assert environment["NODE_OPTIONS"] == PLUGIN_NODE_OPTIONS, "a plugin's node, as a judge's TypeScript bridge, never sizes its heap from the whole container"
+
+
 def echo_heard(app, name="echo") -> list[str]:
     file = app.config.home / "plugin-data" / name / "heard.jsonl"
     return [json.loads(line)["event"] for line in file.read_text().splitlines()] if file.is_file() else []
