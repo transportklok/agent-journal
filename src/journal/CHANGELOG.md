@@ -2,6 +2,10 @@
 
 What each release of agent-journal version 4 brought, newest first.
 
+## 4.69.23
+
+- A transcript the viewer polls is read by one poll at a time, in reads of at most 4 MB from where the last ended, and holds its newest 1000 turns. Before, each poll dropped the stored read before parsing, so polls that overlapped each parsed the whole transcript from its start, and every turn was kept.
+
 ## 4.69.22
 
 - A plan's card counts its done tasks from the server's `done_count`, which the plans list and a plan read by number both carry. Before, the count came from the tasks the viewer held, open ones and the newest page alone, so a plan whose finished tasks were older read 0 of its tasks done on the Plans page.
