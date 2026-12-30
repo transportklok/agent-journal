@@ -54,6 +54,23 @@ def test_a_branch_checked_out_in_another_workers_removed_folder_is_never_the_bas
     assert base is not None and base.is_dir() and base != removed, "the stale worktree entry is pruned and the base is a folder that exists"
 
 
+
+def test_a_journal_base_detached_so_the_project_could_take_its_branch_back_gives_way_to_the_project(tmp_path, scope):
+    workspace = Workspace(tmp_path)
+    app = App(Config(workspace.checkout, port=0))
+    branch = app.container.get(WorkerRunner).branch
+    git(workspace.checkout, "checkout", "-qb", "feature/away")
+    with scope.environment(1):
+        base = branch.base_checkout(workspace.checkout, "mytimeflow", "main")
+    assert base is not None and base != workspace.checkout, "the project is off main, so main gets a base of its own"
+    git(base, "checkout", "-q", "--detach")
+    git(workspace.checkout, "checkout", "-q", "main")
+
+    with scope.environment(1):
+        again = branch.base_checkout(workspace.checkout, "mytimeflow", "main")
+
+    assert again is not None and again.resolve() == workspace.checkout.resolve(), "the detached base is passed over for the checkout that holds main"
+
 def removed_worker(tmp_path, monkeypatch, scope, keep_refs: bool):
     workspace = Workspace(tmp_path)
     app = App(Config(workspace.checkout, port=0))

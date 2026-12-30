@@ -226,7 +226,7 @@ class WorkerBranch:
 
     def base_checkout(self, checkout: Path, name: str, branch: str) -> Path | None:
         path = self.config.home / BASES / name / branch.replace("/", "--")
-        if (path / ".git").exists():
+        if (path / ".git").exists() and self.git("symbolic-ref", "-q", "HEAD", cwd=path).stdout.strip() == f"refs/heads/{branch}":
             return path
         if (checkout, branch) in self.missing_bases or not (checkout / ".git").exists():
             return None
@@ -235,6 +235,8 @@ class WorkerBranch:
         out = next((Path(entry.splitlines()[0].removeprefix("worktree ")) for entry in held if f"branch refs/heads/{branch}" in entry.splitlines()), None)
         if out is not None and out.is_dir():
             return out
+        if (path / ".git").exists():
+            return path
         if self.git("rev-parse", "--verify", "-q", f"refs/heads/{branch}", cwd=checkout).returncode == 0:
             argv: tuple[str, ...] = (str(path), branch)
         else:
