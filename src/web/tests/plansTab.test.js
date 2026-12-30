@@ -74,3 +74,12 @@ test("the Plans window with no open plan says so", async () => {
     expect(text(host.querySelector(".plans-empty h4"))).toBe("No open plans");
     expect(host.querySelector(".run")).toBe(null);
 });
+
+test("the Plans window lists every plan that is not done or cancelled, whatever its state or whether a worker holds it, with its state and its task counts", async () => {
+    const states = ["delegated", "blocked", "started", "paused", "approved", "ready", "reviewing", "draft", "done", "cancelled"];
+    const plans = states.map((state, i) => plan(100 + i, state, `Plan in ${state}`, {task_count: 6, done_count: 2, delegated: state === "delegated", updated_at: "2026-10-30T10:00:00+00:00"}));
+    await mounted({plans, tasks: []});
+    const shown = [...host.querySelectorAll(".run, .wait")].map((card) => card.getAttribute("title"));
+    expect(shown).toEqual(states.slice(0, 8).map((state, i) => `Plan ${100 + i}: Plan in ${state}`));
+    expect(text(host.querySelector(".run .done"))).toBe("2 of 6 tasks done");
+});
