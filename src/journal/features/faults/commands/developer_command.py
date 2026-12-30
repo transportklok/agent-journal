@@ -3,10 +3,12 @@ from argparse import Namespace
 from datetime import datetime
 
 from journal.console.command import Command
+from journal.db.connection import Connection
 from journal.features.client_errors.support.client_error_store import ClientErrorStore
 from journal.features.faults.support.c_heap import CHeap
 from journal.features.faults.support.developer_numbers import DeveloperNumbers
 from journal.features.faults.support.memory_tracer import MemoryTracer
+from journal.features.faults.support.python_heap import PythonHeap
 from journal.features.faults.support.story_transitions import StoryTransitions
 from journal.features.faults.support.thread_sampler import ThreadSampler
 from journal.http.journal.answer_time import AnswerTime
@@ -28,8 +30,8 @@ class DeveloperCommand(Command):
 
     noun = "developer"
 
-    def __init__(self, numbers: DeveloperNumbers, sampler: ThreadSampler, queries: QueryTimes, plans: QueryPlans, large_reads: LargeReads, client_errors: ClientErrorStore, transitions: StoryTransitions, tracer: MemoryTracer, heap: CHeap) -> None:
-        self.viewer_errors, self.transition_kinds, self.tracer, self.heap = client_errors, transitions, tracer, heap
+    def __init__(self, numbers: DeveloperNumbers, sampler: ThreadSampler, queries: QueryTimes, plans: QueryPlans, large_reads: LargeReads, client_errors: ClientErrorStore, transitions: StoryTransitions, tracer: MemoryTracer, heap: CHeap, python_heap: PythonHeap, database: Connection) -> None:
+        self.viewer_errors, self.transition_kinds, self.tracer, self.heap, self.python_heap, self.cache = client_errors, transitions, tracer, heap, python_heap, database.cache
         self.numbers, self.sampler, self.statements, self.plans, self.large_reads = numbers, sampler, queries, plans, large_reads
 
     def arguments(self, verbs) -> None:
@@ -112,6 +114,9 @@ class DeveloperCommand(Command):
             return 0
         use = self.heap.use()
         print(use.line() if use else "the C heap is not glibc's, so it is not read")
+        objects = self.python_heap.use()
+        print(objects.line() if objects else "Python's small-object heap reports nothing in this build, so it is not read")
+        print(self.cache.use().line())
         if not self.tracer.is_tracing():
             self.tracer.started()
             print("memory tracing is started: run journal developer memory again in a few minutes for what grew since now")
