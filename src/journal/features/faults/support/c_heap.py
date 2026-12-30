@@ -30,6 +30,11 @@ class CHeap:
         if self.is_glibc:
             self.libc.mallopt(M_ARENA_MAX, ARENA_MAX)
 
+    def trimmed(self) -> None:
+        """Hand the pages that lie free inside the heap back to the system, which glibc otherwise keeps after a spike."""
+        if self.is_glibc:
+            self.libc.malloc_trim(0)
+
     def use(self) -> CHeapUse | None:
         if not self.is_glibc:
             return None
