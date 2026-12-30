@@ -4,6 +4,7 @@ from datetime import datetime
 
 from journal.console.command import Command
 from journal.features.client_errors.support.client_error_store import ClientErrorStore
+from journal.features.faults.support.c_heap import CHeap
 from journal.features.faults.support.developer_numbers import DeveloperNumbers
 from journal.features.faults.support.memory_tracer import MemoryTracer
 from journal.features.faults.support.story_transitions import StoryTransitions
@@ -27,8 +28,8 @@ class DeveloperCommand(Command):
 
     noun = "developer"
 
-    def __init__(self, numbers: DeveloperNumbers, sampler: ThreadSampler, queries: QueryTimes, plans: QueryPlans, large_reads: LargeReads, client_errors: ClientErrorStore, transitions: StoryTransitions, tracer: MemoryTracer) -> None:
-        self.viewer_errors, self.transition_kinds, self.tracer = client_errors, transitions, tracer
+    def __init__(self, numbers: DeveloperNumbers, sampler: ThreadSampler, queries: QueryTimes, plans: QueryPlans, large_reads: LargeReads, client_errors: ClientErrorStore, transitions: StoryTransitions, tracer: MemoryTracer, heap: CHeap) -> None:
+        self.viewer_errors, self.transition_kinds, self.tracer, self.heap = client_errors, transitions, tracer, heap
         self.numbers, self.sampler, self.statements, self.plans, self.large_reads = numbers, sampler, queries, plans, large_reads
 
     def arguments(self, verbs) -> None:
@@ -109,6 +110,8 @@ class DeveloperCommand(Command):
             self.tracer.stopped()
             print("memory tracing is stopped")
             return 0
+        use = self.heap.use()
+        print(use.line() if use else "the C heap is not glibc's, so it is not read")
         if not self.tracer.is_tracing():
             self.tracer.started()
             print("memory tracing is started: run journal developer memory again in a few minutes for what grew since now")
