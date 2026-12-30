@@ -18,9 +18,6 @@ class McpCommand(Command):
         self.verb(verbs, "list", "the project's MCP servers and how each stands")
         self.verb(verbs, "suggested", "the servers worth adding")
         self.verb(verbs, "install", "add a suggested server by name, write the agents' configuration and restart them").add_argument("name")
-        key = self.verb(verbs, "key", "the key a server signs in with; stored outside the project")
-        key.add_argument("name")
-        key.add_argument("value")
         self.verb(verbs, "remove", "take a server out and restart the agents").add_argument("name")
         self.verb(verbs, "check", "ask the agent program how each server stands")
 
@@ -36,12 +33,7 @@ class McpCommand(Command):
 
     def install(self, args: Namespace, caller: Caller) -> int:
         server = self.installing.add(self.catalogue.lookup(args.name).server(), caller.actor)
-        print(f"installed {server.name}" + (f": needs its key, journal mcp key {server.name} <value>" if server.state == "needs_key" else ""))
-        return 0
-
-    def key(self, args: Namespace, caller: Caller) -> int:
-        server = self.installing.keyed(self.servers.lookup(args.name), args.value, caller.actor)
-        print(f"key kept for {server.name}, outside the project")
+        print(f"installed {server.name}" + (": needs its key, entered in its key field on the MCP page" if server.state == "needs_key" else ""))
         return 0
 
     def remove(self, args: Namespace, caller: Caller) -> int:

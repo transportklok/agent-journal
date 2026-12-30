@@ -38,10 +38,6 @@ class McpTables:
         if server.transport == "stdio":
             lines.append(f'command = "{server.command}"')
             lines.append("args = [" + ", ".join(f'"{item}"' for item in server.args) + "]")
-            if server.needs_key:
-                lines.append(f'env = {{ {server.key_var} = "${{{server.key_var}}}" }}')
         else:
             lines.append(f'url = "{server.url}"')
-            if server.needs_key:
-                lines.append(f'bearer_token_env_var = "{server.key_var}"')
         return "\n".join(lines) + "\n"

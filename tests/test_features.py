@@ -18,6 +18,7 @@ import pytest
 from shell_verbs import ShellVerbs
 from worker_dispatch import dispatched, started_run, tokenless_run
 from journal.repositories.workers import Workers
+from journal.features.mcp.support.provider_config import KEYED_START
 
 from journal.support.listener_queue import ListenerQueue
 from journal.events.listener import Listener
@@ -893,7 +894,7 @@ def test_an_integration_is_a_suggested_mcp_server_installed_and_removed_with_the
     hook(app, "PreToolUse", tool_name="Read", tool_input={})
     transmitted.clear()
     post("/journal/mcp/github/key", {"value": "first"})
-    assert transmitted == [] and j.load(urlopen(HttpRequest(f"http://127.0.0.1:{port}/journal/mcp", headers={"X-Journal-Env": "main"}), timeout=5))["restart_pending"] == [], "a key restarts nothing: a running agent keeps the environment it was launched with"
+    assert transmitted == [] and j.load(urlopen(HttpRequest(f"http://127.0.0.1:{port}/journal/mcp", headers={"X-Journal-Env": "main"}), timeout=5))["restart_pending"] == ["s1"], "a key restarts the agent once its turn ends, so its server starts again with the key"
     try:
         post("/journal/mcp/github/key", {"value": "  "})
     except HTTPError as error:
@@ -906,11 +907,18 @@ def test_an_integration_is_a_suggested_mcp_server_installed_and_removed_with_the
     app.runtime().deferred.drain()
     assert transmitted and transmitted[-1]["verb"] == "restart", "the restart comes the moment its turn ends"
     claude = j.loads((app.config.root / ".mcp.json").read_text())["mcpServers"]["github"]
-    assert claude["command"] == "npx" and claude["env"] == {"GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_PERSONAL_ACCESS_TOKEN}"}
+    assert "env" not in claude and claude["args"][1:5] == [str(KEYED_START), str(tmp_path / "keys.json"), "github", "GITHUB_PERSONAL_ACCESS_TOKEN"] and claude["args"][5:] == ["npx", "-y", "@modelcontextprotocol/server-github"], "a keyed server is started through the starter that gives it its own key"
     assert '[mcp_servers.github]' in (app.config.root / ".codex" / "config.toml").read_text()
     keyed = post("/journal/mcp/github/key", {"value": "ghp_secret"})
-    assert keyed["has_key"] is True and keyed["state"] == "installed" and j.loads((tmp_path / "keys.json").read_text()) == {"GITHUB_PERSONAL_ACCESS_TOKEN": "ghp_secret"}
-    assert "ghp_secret" not in (app.config.root / ".mcp.json").read_text(), "a key is never written into the project"
+    assert keyed["has_key"] is True and keyed["state"] == "installed" and j.loads((tmp_path / "keys.json").read_text()) == {"github": "ghp_secret"}
+    second = post("/journal/mcp/add", {"name": "github-other", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "key_var": "GITHUB_PERSONAL_ACCESS_TOKEN"})
+    assert second["state"] == "needs_key" and second["has_key"] is False and second["managed"] is True, "a second server under the same variable has no key until its own is entered"
+    post("/journal/mcp/github-other/key", {"value": "ghp_other"})
+    assert j.loads((tmp_path / "keys.json").read_text()) == {"github": "ghp_secret", "github-other": "ghp_other"}, "each server keeps its own value"
+    written = (app.config.root / ".mcp.json").read_text() + (app.config.root / ".codex" / "config.toml").read_text()
+    shown = j.dumps(j.load(urlopen(HttpRequest(f"http://127.0.0.1:{port}/journal/mcp", headers={"X-Journal-Env": "main"}), timeout=5)))
+    assert all(word not in text for text in (written, shown) for word in ("ghp_secret", "ghp_other")), "a key is never written into the project or shown"
+    assert post("/journal/mcp/github-other/remove", {}) == {"removed": "github-other"}
     states = {s["name"]: s["state"] for s in post("/journal/mcp/check", {})["servers"]}
     assert states == {"github": "connected", "linear": "needs_auth"}
     page = j.load(urlopen(HttpRequest(f"http://127.0.0.1:{port}/journal/mcp", headers={"X-Journal-Env": "main"}), timeout=5))

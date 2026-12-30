@@ -30,13 +30,15 @@ class McpInstalling:
     def keyed(self, server: McpServer, value: str, actor: Actor) -> McpServer:
         if not value.strip():
             raise Rejection(f"the key for {server.title} is blank")
-        self.keys.set(server.key_var, value.strip())
-        return self.servers.save(server.unchecked("installed"), actor)
+        self.keys.set(server.name, value.strip())
+        saved = self.servers.save(server.unchecked("installed"), actor)
+        self.applied()
+        self.health.recheck()
+        return saved
 
     def remove(self, server: McpServer, actor: Actor) -> None:
         self.servers.delete(server, actor)
-        if server.key_var:
-            self.keys.drop(server.key_var)
+        self.keys.drop(server.name)
         self.applied()
         self.health.recheck()
 
@@ -55,7 +57,7 @@ class McpInstalling:
         return agents[0].provider if agents else self.providers.default().name
 
     def unchecked_state(self, server: McpServer) -> str:
-        return "needs_key" if server.needs_key and not self.keys.has(server.key_var) else "installed"
+        return "needs_key" if server.needs_key and not self.keys.has(server.name) else "installed"
 
     def checked(self, actor: Actor) -> list[McpServer]:
         report = self.health.is_recent()
