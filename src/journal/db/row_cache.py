@@ -1,6 +1,9 @@
+import sys
 import threading
 from collections import OrderedDict
 from typing import Callable
+
+from journal.db.row_cache_use import RowCacheUse
 
 STORED_READS_COUNT = 4000
 
@@ -37,6 +40,16 @@ class RowCache:
                 self._reads.move_to_end(key)
                 while len(self._reads) > STORED_READS_COUNT:
                     self._reads.popitem(last=False)
+
+    def use(self) -> RowCacheUse:
+        with self._lock:
+            reads = [rows for _, rows in self._reads.values()]
+        return RowCacheUse(len(reads), sum(map(len, reads)), sum(sys.getsizeof(rows) + sum(map(self.row_bytes, rows)) for rows in reads) // 1024)
+
+    @staticmethod
+    def row_bytes(row: object) -> int:
+        fields = getattr(row, "__dict__", {})
+        return sys.getsizeof(row) + sys.getsizeof(fields) + sum(map(sys.getsizeof, fields.values()))
 
     def table_versions(self, tables: tuple[str, ...]) -> tuple[int, ...]:
         return tuple(self._versions.get(table, 0) for table in tables)
