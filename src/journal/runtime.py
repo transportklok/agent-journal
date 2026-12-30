@@ -5,6 +5,7 @@ import time as timing
 from journal.engine.support.assigner_index import AssignerIndex
 from journal.engine.boot_notices import BootNotices
 from journal.engine.clock import Clock
+from journal.features.faults.support.c_heap import CHeap
 from journal.features.updates.updates_options import UpdatesOptions
 from journal.repositories.setting_rows import SettingRows
 from journal.engine.job_runner import JobRunner
@@ -57,8 +58,8 @@ from journal.support.time_source import TimeSource
 class Runtime:
     """What the server process keeps running: the HTTP server and the share server beside it, the deferred worker and the job runner with the clock, the menu watcher and every feature's jobs, with the machine on the bus. It boots in phases: the server listens first and holds every request while everything loads, and only once booted do the requests go through and the workers, jobs and services start, and the launches of a server on older code it stopped are told so. State itself is in the database, so a restart loses nothing."""
 
-    def __init__(self, container: Container, server: Server, deferred: ListenerQueue, clock: Clock, machine: StateMachine, bus: Bus, registry: Registry, scope: Scope, watcher: MenuWatcher, share_server: ShareServer, reserve: InstanceGuard, jobs: JobRunner, lifecycle: Lifecycle, time_source: TimeSource) -> None:
-        self.time_source = time_source
+    def __init__(self, container: Container, server: Server, deferred: ListenerQueue, clock: Clock, machine: StateMachine, bus: Bus, registry: Registry, scope: Scope, watcher: MenuWatcher, share_server: ShareServer, reserve: InstanceGuard, jobs: JobRunner, lifecycle: Lifecycle, time_source: TimeSource, heap: CHeap) -> None:
+        self.time_source, self.heap = time_source, heap
         self.container, self.server, self.deferred, self.clock, self.machine, self.bus, self.registry, self.scope = container, server, deferred, clock, machine, bus, registry, scope
         self.watcher, self.share_server, self.standby, self.jobs, self.lifecycle = watcher, share_server, reserve, jobs, lifecycle
 
@@ -141,6 +142,7 @@ class Runtime:
                 self.jobs.register(self.container.get(job))
 
     def run(self) -> None:
+        self.heap.capped()
         counterpart = self.standby.other_address()
         if counterpart:
             print(f"a journal of this project answers at {counterpart}: waiting until it is gone", flush=True)
