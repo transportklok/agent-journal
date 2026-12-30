@@ -69,3 +69,4 @@ def test_an_agent_is_launched_without_any_mcp_servers_key(tmp_path: Path, monkey
     keys.write_text(json.dumps({"sentry-selfhosted": "test-key-one"}))
     environ = Launch.parse(["claude"], tmp_path).environ(Choice("spike", "", True), "launch-1")
     assert "test-key-one" not in environ.values(), "no agent shell, worker or other server inherits a key"
+

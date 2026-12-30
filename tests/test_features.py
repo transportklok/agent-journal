@@ -928,6 +928,25 @@ def test_an_integration_is_a_suggested_mcp_server_installed_and_removed_with_the
     assert app.console().run(["mcp", "list"], USER).text.startswith("linear")
 
 
+def test_an_existing_connectors_key_stored_by_its_variable_moves_to_it_at_boot_and_its_config_is_written_anew(app: App, monkeypatch, tmp_path):
+    import json as j
+    from journal.features.mcp.seeds.per_server_keys import PerServerKeys
+    from journal.features.mcp.support.mcp_catalogue import McpCatalogue
+    from journal.repositories.mcp_servers import McpServers
+    from journal.support.keys import Keys
+    keys = tmp_path / "keys.json"
+    monkeypatch.setattr(app.container.get(Keys), "path", keys)
+    keys.write_text(j.dumps({"GITHUB_PERSONAL_ACCESS_TOKEN": "test-legacy-github", "slack": "test-own-slack", "SLACK_BOT_TOKEN": "test-legacy-slack"}))
+    for server in (McpCatalogue().lookup("github").server(), McpCatalogue().lookup("slack").server()):
+        app.container.get(McpServers).save(server, Actor.system())
+    app.container.get(PerServerKeys).run()
+    assert j.loads(keys.read_text()) == {"github": "test-legacy-github", "slack": "test-own-slack"}, "an existing connector keeps its access, a server's own key is never overwritten, and no key stays shared by variable"
+    written = (app.config.root / ".mcp.json").read_text()
+    assert str(KEYED_START) in written and "${GITHUB_PERSONAL_ACCESS_TOKEN}" not in written and "test-legacy" not in written
+    app.container.get(PerServerKeys).run()
+    assert j.loads(keys.read_text()) == {"github": "test-legacy-github", "slack": "test-own-slack"}, "a second boot changes nothing"
+
+
 def test_commands_run_at_the_same_moment_keep_their_own_output(app: App):
     import threading
     outs = {}

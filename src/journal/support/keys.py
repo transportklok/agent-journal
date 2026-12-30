@@ -14,8 +14,19 @@ class Keys:
         return json.loads(self.path.read_text()) if self.path.is_file() else {}
 
     def set(self, name: str, value: str) -> None:
+        self.write({**self.all(), name: value})
+
+    def moved_to_servers(self, variables: dict[str, str]) -> None:
+        """Give each server, by name, the key stored under its variable when it has none of its own, and drop the keys stored by variable."""
+        stored = self.all()
+        moved = {name: stored[var] for name, var in variables.items() if name not in stored and var in stored}
+        kept = {k: v for k, v in stored.items() if k not in set(variables.values()) - set(variables)}
+        if moved or kept != stored:
+            self.write({**kept, **moved})
+
+    def write(self, stored: dict[str, str]) -> None:
         PrivateFolder.created(self.path.parent)
-        self.path.write_text(json.dumps({**self.all(), name: value}, indent=2) + "\n")
+        self.path.write_text(json.dumps(stored, indent=2) + "\n")
         self.path.chmod(0o600)
 
     def drop(self, name: str) -> None:
