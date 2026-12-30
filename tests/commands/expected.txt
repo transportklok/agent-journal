@@ -2526,6 +2526,7 @@ exit 0
 linear       Linear: Issues, projects and cycles in Linear. (signs in on its own)
 github       GitHub: Repositories, issues and pull requests. (key: GITHUB_PERSONAL_ACCESS_TOKEN)
 sentry       Sentry: Errors and traces from Sentry. (signs in on its own)
+sentry-selfhosted Sentry (self-hosted): Errors and traces from the self-hosted Sentry at sentry.transportklok.nl, inspect and triage only. (key: SENTRY_AUTH_TOKEN)
 wispr-flow   Wispr Flow: Meetings, notes and transcripts from Wispr Flow. (signs in on its own)
 notion       Notion: Pages and databases in Notion. (signs in on its own)
 slack        Slack: Channels and messages in Slack. (key: SLACK_BOT_TOKEN)
@@ -2546,17 +2547,6 @@ usage: journal mcp install [-h] name
 
 positional arguments:
   name
-
-options:
-  -h, --help  show this help message and exit
-
-$ agent: journal mcp key --help
-exit 0
-usage: journal mcp key [-h] name value
-
-positional arguments:
-  name
-  value
 
 options:
   -h, --help  show this help message and exit
