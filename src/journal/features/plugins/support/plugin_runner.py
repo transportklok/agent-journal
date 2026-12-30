@@ -23,6 +23,8 @@ from journal.features.plugins.support.plugin_answer import PluginAnswer
 PASSED_VARIABLES = ("HOME", "LANG", "LC_ALL", "TMPDIR", "USER")
 # a service socket that is gone or dropped the connection, as a service exiting or restarting leaves it: the plugin's program answers instead
 READ_BYTES = 65536
+# the most heap a plugin's node may take: left to the plugin, a judge sizes it from the whole container and grows to gigabytes it never needs
+PLUGIN_NODE_OPTIONS = "--max-old-space-size=2048"
 SOCKET_FAILURES = (ConnectionRefusedError, FileNotFoundError, BrokenPipeError, ConnectionResetError)
 
 
@@ -124,4 +126,5 @@ class PluginRunner:
             "JOURNAL_PLUGIN_DIR": str(self.folders.folder(plugin)),
             "JOURNAL_PLUGIN_DATA": str(self.folders.data(plugin)),
             "JOURNAL_SETTINGS": str(settings),
+            "NODE_OPTIONS": PLUGIN_NODE_OPTIONS,
         } | self.settings.supplied(plugin)
