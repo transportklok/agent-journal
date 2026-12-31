@@ -40,7 +40,7 @@ REBUILD_SUBJECT = "Build the built files again on the project's branch"
 # after "base:" / "base branch:", or as the branch its PRs go into ("PRs into release/0.7"), gives each inner repository holding
 # that branch a checkout of it, which the worker's branch is cut from and its commits are merged into; a branch a brief only
 # tells about ("merged on release/0.5") is none
-BRIEF_BRANCH = re.compile(r"(?:\brepositories:(?:[^.\n]|\.(?=\w))*?\bon|\bbase(?:\s+branch)?:|\b(?:PRs?|pull\s+requests?)\s+into)\s+`?((?:feature|fix|hotfix|bugfix|release|stage|chore)/[\w.\-/]*[\w-])`?", re.IGNORECASE)
+BRIEF_BRANCH = re.compile(r"(?:\brepositories:(?:[^.\n]|\.(?=\w))*?\bon|\bbase(?:\s+branch)?:|\b(?:PRs?|pull\s+requests?)\s+into)\s+`?((?:feature|fix|hotfix|bugfix|release|stage|chore|batch)/[\w.\-/]*[\w-])`?", re.IGNORECASE)
 # where one sentence of a brief or a plan's brief ends
 SENTENCE_END = re.compile(r"(?<=\.)\s+|\n+")
 BASES = "bases"

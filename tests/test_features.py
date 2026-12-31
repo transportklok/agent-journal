@@ -9120,3 +9120,37 @@ def test_a_merge_of_a_branch_that_lost_the_commits_it_clocked_out_with_is_refuse
     merged = checked_and_merged(app)
     assert merged.code != 0 and "lost the commits it clocked out with in platform" in merged.error and "refs/journal/delivered/" in merged.error, merged.error
     assert "no commit to merge" not in merged.error + merged.text
+
+
+def test_a_rebase_order_keeps_a_worker_cut_from_a_batch_branch_on_that_batch_never_main(app: App, monkeypatch):
+    """A worker cut from batch/main/sim with make env feature has main's newer commits kept off its feature branch by the journal's rebase (gap e of the batch simulation)."""
+    root = workspace_made(app, ("mytimeflow",))
+    git_run(root / "mytimeflow", "checkout", "-qb", "batch/main/sim")
+    committed(root / "mytimeflow", "batch.php", "<?php\n// batch only\n")
+    git_run(root / "mytimeflow", "checkout", "-q", "main")
+    _, folder, caller = worktree_worker(app, monkeypatch, "mytimeflow: review the parked stream")
+    feature_cut(app, folder, "mytimeflow", "batch/main/sim")
+    committed(folder / "mytimeflow", "review.php", "<?php\n")
+    assert proved_and_out(app, caller, "mytimeflow/review.php:1").code == 0
+    committed(root / "mytimeflow", "main-only.php", "<?php\n")
+    ordered = app.console().run(["worker", "rebase"], AGENT)
+    assert ordered.code == 0, ordered.error
+    assert (folder / "mytimeflow" / "batch.php").is_file() and (folder / "mytimeflow" / "review.php").is_file(), "the worker keeps the batch and its own work"
+    assert not (folder / "mytimeflow" / "main-only.php").exists(), "main is not poured into the batch feature"
+
+
+def test_a_worker_whose_brief_names_a_batch_branch_is_cut_from_it_and_rebased_on_it_never_main(app: App, monkeypatch):
+    """A brief "Repositories: platform, on batch/main/sim" cuts the worker from the batch, and its rebase leaves main's newer commits off it."""
+    root = workspace_made(app, ("platform",))
+    git_run(root / "platform", "checkout", "-qb", "batch/main/sim")
+    committed(root / "platform", "batch.php", "<?php\n// batch\n")
+    git_run(root / "platform", "checkout", "-q", "main")
+    committed(root / "platform", "main-only.php", "<?php\n")
+    _, folder, caller = worktree_worker(app, monkeypatch, "Repositories: platform, on batch/main/sim. Batch work")
+    assert (folder / "platform" / "batch.php").is_file() and not (folder / "platform" / "main-only.php").exists(), "cut from the batch"
+    committed(folder / "platform", "work.php", "<?php\n")
+    assert proved_and_out(app, caller, "platform/work.php:1").code == 0
+    committed(root / "platform", "later-main.php", "<?php\n")
+    ordered = app.console().run(["worker", "rebase"], AGENT)
+    assert ordered.code == 0, ordered.error
+    assert (folder / "platform" / "batch.php").is_file() and not (folder / "platform" / "later-main.php").exists(), "main is not poured into the batch work"
