@@ -5,23 +5,16 @@ export function useCheckRun(check) {
     const asked = ref(false);
     const stopping = ref(false);
 
-    async function run() {
-        asked.value = true;
-        try {
-            await api.act("checks", check().id, "run");
-        } finally {
-            asked.value = false;
-        }
+    function acting(flag, verb) {
+        return async () => {
+            flag.value = true;
+            try {
+                await api.act("checks", check().id, verb);
+            } finally {
+                flag.value = false;
+            }
+        };
     }
 
-    async function stop() {
-        stopping.value = true;
-        try {
-            await api.act("checks", check().id, "stop");
-        } finally {
-            stopping.value = false;
-        }
-    }
-
-    return {asked, run, stopping, stop};
+    return {asked, run: acting(asked, "run"), stopping, stop: acting(stopping, "stop")};
 }

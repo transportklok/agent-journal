@@ -119,6 +119,10 @@ SETS = {
         "tests/sidebarCounts.test.js",
         "tests/collectionsNavigation.test.js",
     ),
+    "check_run_memory_round": (
+        "tests/checkRunMemoryRound.test.js",
+        "tests/workerInspector.test.js",
+    ),
 }
 
 
