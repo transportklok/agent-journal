@@ -46,6 +46,8 @@ class WorkerPeerCommand(Command):
         return 0
 
     def status(self, args: Namespace, caller: Caller) -> int:
+        if args.text.strip().isdigit():
+            raise Rejection(f"journal worker status sends your dispatcher a status, it does not look a worker up, and \"{args.text.strip()}\" says nothing: write the status in words, naming a worker as worker {args.text.strip()}; to see the other workers run journal worker peers")
         message = self.reports.status(self.workers.find(caller.worker_number), args.text, caller.actor)
         print(f"status sent to your dispatcher in message {message.id}; go on with your task")
         return 0
