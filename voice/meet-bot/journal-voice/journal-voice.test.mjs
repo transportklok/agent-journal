@@ -178,6 +178,30 @@ test('the paid session opens once and is stopped exactly once however often it i
   assert.deepEqual(notes, [{ gpt_live: 'started' }, { gpt_live: 'stopped', reason: 'alone' }]);
 });
 
+test('the last participant leaving closes the paid session and sends the bot away within 15 seconds', async () => {
+  const counts = { starts: 0, stops: 0 };
+  const notes = [];
+  const live = new LiveSession(fakeStart(counts), (event) => notes.push(event));
+  const attendance = new Attendance();
+  const lastLeftAt = 60_000;
+  let leftAt;
+  for (let at = 0; at <= 120_000 && leftAt === undefined; at += 1000) {
+    attendance.see(at < lastLeftAt ? 2 : 0, at);
+    if (attendance.othersPresent() && !live.isOpen()) await live.open();
+    const reason = attendance.leaveReason(at);
+    if (reason) {
+      assert.equal(reason, 'alone');
+      await live.close(reason);
+      leftAt = at;
+    }
+  }
+  assert.ok(leftAt !== undefined, 'the bot never left');
+  assert.ok(leftAt - lastLeftAt <= 15_000, `left ${leftAt - lastLeftAt} ms after the last participant`);
+  assert.deepEqual(counts, { starts: 1, stops: 1 });
+  assert.equal(live.isOpen(), false);
+  assert.deepEqual(notes, [{ gpt_live: 'started' }, { gpt_live: 'stopped', reason: 'alone' }]);
+});
+
 test('a close during the start waits for it and stops the session it opened', async () => {
   const counts = { starts: 0, stops: 0 };
   const live = new LiveSession(fakeStart(counts, { delayMs: 20 }));
